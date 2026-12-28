@@ -206,3 +206,30 @@ test('system admin rename requires proof and signs out other sessions',async t=>
   assert.equal((await request('system/login','',previous)).status,401)
   assert.equal((await request('system/login','',next)).status,200)
 })
+
+test('system operators manage accounts only in the selected workspace',async t=>{
+  const {request,system}=await start(t,folder(t))
+  const operator=await system()
+  const owner=cookie(await request('register','',{slug:'team-one',name:'One',...admin}))
+  await request('register','',{slug:'team-two',name:'Two',...admin})
+  const path='system/workspaces/team-one/accounts'
+  assert.equal((await request(path,owner)).status,401)
+  const [account]=await (await request(path,operator)).json()
+  assert.equal(account.username,'owner')
+  assert.equal(account.hash,undefined)
+  const target=path+'/'+account.id
+  assert.equal((await request(target,operator,{disabled:true},'PATCH')).status,409)
+  assert.equal((await request(target,operator,{role:'member'},'PATCH')).status,409)
+  assert.equal((await request(target.replace('team-one','team-two')+'/reset',operator,{})).status,404)
+  const reset=await (await request(target+'/reset',operator,{})).json()
+  assert.ok(reset.temporaryPassword)
+  assert.equal((await request('w/team-one/state',owner)).status,401)
+  assert.equal((await request('w/team-one/login','',admin)).status,401)
+  assert.equal((await request('w/team-one/login','',{username:'owner',password:reset.temporaryPassword,nextPassword:'NewPass2!'})).status,200)
+  assert.equal((await request('w/team-two/login','',admin)).status,200)
+  assert.equal((await request(path,operator,{username:'tester',role:'member'})).status,201)
+  const users=await (await request(path,operator)).json()
+  const member=path+'/'+users.find((u:{username:string})=>u.username==='tester').id
+  for(const patch of [{disabled:true},{disabled:false},{role:'admin'}])
+    assert.equal((await request(member,operator,patch,'PATCH')).status,200)
+})

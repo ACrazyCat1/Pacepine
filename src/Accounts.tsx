@@ -225,7 +225,8 @@ function AccountSecurity({back}:{back:()=>void}) {
     </>}
   </div>
 }
-export const roleName = (user: User) => system?'System admin':user.role === 'admin' ? 'Workspace admin' : 'Member'
+const workspaceRole = (user:User) => user.role === 'admin' ? 'Workspace admin' : 'Member'
+export const roleName = (user: User) => system?'System admin':workspaceRole(user)
 export function Avatar({user}: {user: User}) {
   return <span className="avatar">{user.username.slice(0,2).toUpperCase()}</span>
 }
@@ -302,7 +303,10 @@ function accountStatus(account: Account) {
   return 'Active'
 }
 
-export function ManageAccounts({user}: {user: User}) {
+export function ManageAccounts({user,workspace}: {user: User; workspace?:string}) {
+  const endpoint=workspace ? 'workspaces/'+workspace+'/accounts' : 'accounts'
+  const self=workspace ? undefined : user.id
+  const [query,filter]=useState('')
   const [list, setList] = useState<Account[]>([])
   const [edit, select] = useState<Edit>()
   const [secret, issue] = useState<Issued>()
@@ -311,8 +315,8 @@ export function ManageAccounts({user}: {user: User}) {
   const [error, fail] = useState('')
   const [confirm, ask] = useState<'role'|'disabled'|'reset'>()
   const load = useCallback(async () => {
-    try { setList(await api('accounts')) } catch (err) { fail((err as Error).message) }
-  }, [])
+    try { setList(await api(endpoint)) } catch (err) { fail((err as Error).message) }
+  }, [endpoint])
   useEffect(() => { load() }, [load])
   function show(next?: Edit) {
     fail(''); ask(undefined); issue(undefined); copy(false); select(next)
@@ -328,7 +332,7 @@ export function ManageAccounts({user}: {user: User}) {
     finally { wait(false) }
   }
   const account = edit && edit !== 'add' ? edit : undefined
-  const path = 'accounts/' + account?.id
+  const path = endpoint+'/' + account?.id
   const admin = account?.role === 'admin'
   const action = confirm === 'role' ? admin ? 'Make member' : 'Make workspace admin' :
     confirm === 'reset' ? 'Reset password' : account?.disabled ? 'Enable account' : 'Disable account'
@@ -346,7 +350,7 @@ export function ManageAccounts({user}: {user: User}) {
       <button className="primary" onClick={() => show()}>Done</button>
     </> : edit === 'add' ? <form className="form" onSubmit={e => {
       e.preventDefault()
-      send('accounts', 'POST', fields(e.currentTarget))
+      send(endpoint, 'POST', fields(e.currentTarget))
     }}>
       <h3>New account</h3>
       <Username/>
@@ -357,12 +361,12 @@ export function ManageAccounts({user}: {user: User}) {
       <div className="actions"><button type="button" className="secondary" onClick={() => show()} disabled={busy}>Cancel</button>
         <button className="primary" disabled={busy}>Create account</button></div>
     </form> : account ? <>
-      <Identity user={account} note={roleName(account) + ' · ' + accountStatus(account)}/>
+      <Identity user={account} note={workspaceRole(account) + ' · ' + accountStatus(account)}/>
       {confirm ? <>
         <h3>{action}?</h3>
         <p>{confirm === 'role' ? admin ? 'They’ll keep access to shared goals and lose administrator privileges.' :
           'They’ll be able to manage other accounts and access the workspace MCP token.' :
-          confirm === 'reset' ? 'Their current password will stop working. You’ll receive a temporary password to share with them.' :
+          confirm === 'reset' ? 'Their current password will stop working. Two-step verification stays enabled if configured. You’ll receive a temporary password to share with them.' :
           account.disabled ? 'They’ll be able to sign in again.' : 'They’ll lose access to the workspace. Shared goals will stay in place.'}</p>
         {!account.disabled && <small>This signs them out on all devices. If they had the shared MCP token, rotate it separately to revoke that access.</small>}
         <div className="actions">
@@ -379,9 +383,10 @@ export function ManageAccounts({user}: {user: User}) {
     </> : <>
       <p>Everyone in this workspace shares the same goals. Only admins can add or manage accounts.</p>
       <button className="primary" onClick={() => show('add')}><UserPlus size={17}/>Add account</button>
-      <div>{list.map(a => <button key={a.id} className="accountRow" disabled={a.id === user.id} onClick={() => show(a)}>
-        <Identity user={a}/><small>{a.id === user.id ? 'You' : accountStatus(a)}</small>
-        {a.id !== user.id && <ChevronRight size={16}/>}
+      <input type="search" aria-label="Search users" placeholder="Search users…" value={query} onChange={e=>filter(e.target.value)}/>
+      <div>{list.filter(a=>a.username.includes(query.trim().toLowerCase())).map(a => <button key={a.id} className="accountRow" disabled={a.id === self} onClick={() => show(a)}>
+        <Identity user={a} note={workspaceRole(a)}/><small>{a.id === self ? 'You' : accountStatus(a)}</small>
+        {a.id !== self && <ChevronRight size={16}/>}
       </button>)}</div>
     </>}
   </div>

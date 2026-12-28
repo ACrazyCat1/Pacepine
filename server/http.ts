@@ -162,6 +162,21 @@ export function makeServer(store: Store, setupKey = '', appOrigin = '') {
           cookie(await accounts.changePassword(sid,data))
           return json(res,{ok:true})
         }
+        const managed=system && route.match(/^\/api\/workspaces\/([a-z0-9-]+)(\/accounts(?:\/.*)?)$/)
+        const accountRoute=(managed ? managed[2] : system ? '' : route.slice(4)).match(/^\/accounts(?:\/([\w-]+)(\/reset)?)?$/)
+        if (accountRoute) {
+          const [,id,reset]=accountRoute
+          const target=managed ? platform.space(managed[1],true).accounts : accounts
+          const actor=system ? {system:platform.system,sid} : sid
+          if (!id && method==='GET') return json(res,target.list(actor))
+          if (!id && method==='POST') return json(res,await target.add(actor,data),201)
+          if (id && reset && method==='POST') return json(res,await target.reset(actor,id))
+          if (id && !reset && method==='PATCH') {
+            target.update(actor,id,data)
+            return json(res,{ok:true})
+          }
+          throw new AppError('Unknown account operation.',404)
+        }
         if (system || !space) {
           if (route==='/api/overview' && method==='GET') return json(res,platform.summary())
           const target=route.match(/^\/api\/workspaces\/([a-z0-9-]+)$/)
@@ -174,16 +189,6 @@ export function makeServer(store: Store, setupKey = '', appOrigin = '') {
         }
         const store=space.store
         if (route==='/api/state' && method==='GET') return json(res,{...await store.cachedState(),user,workspace:platform.group(slug).name})
-        if (route === '/api/accounts') {
-          if (method === 'GET') return json(res, accounts.list(sid))
-          if (method === 'POST') return json(res, await accounts.add(sid, data), 201)
-        }
-        const account = route.match(/^\/api\/accounts\/([\w-]+)(\/reset)?$/)
-        if (account && account[2] && method === 'POST') return json(res, await accounts.reset(sid, account[1]))
-        if (account && !account[2] && method === 'PATCH') {
-          accounts.update(sid, account[1], data)
-          return json(res, { ok: true })
-        }
         if (route === '/api/token') {
           if (method === 'POST') store.rotate()
           if (method === 'GET' || method === 'POST') return json(res, { token: store.token() })

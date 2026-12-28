@@ -42,6 +42,8 @@ const invalid = () => new AppError('Incorrect username or password, or temporary
 const conflict = () => new AppError('Account changed. Please try again.', 409)
 const temporary = () => ({ temporaryPassword: randomBytes(18).toString('base64url'), temporaryUntil: Date.now() + 86400000 })
 
+type Manager = string | {system:Accounts; sid:string}
+
 export class Accounts {
   private db: Database
   private sessions = new Map<string, Ticket>()
@@ -247,39 +249,48 @@ export class Accounts {
     if (!written.changes) throw conflict()
     return this.ticket(this.byId(row.id)!, !!sid)
   }
-  list(sid: string): Account[] {
-    this.authorize(sid,true)
+  private manager(actor:Manager) {
+    if(typeof actor==='string') return this.authorize(actor,true)
+    actor.system.authorize(actor.sid,true)
+    return null
+  }
+  list(sid: Manager): Account[] {
+    this.manager(sid)
     return this.db.prepare('SELECT * FROM accounts ORDER BY username').all().map(value => {
       const row = value as Row
       return { ...publicUser(row), disabled: !!row.disabled, temporaryUntil: row.temporaryUntil }
     })
   }
-  async add(sid: string, data: unknown) {
-    this.authorize(sid,true)
+  async add(sid: Manager, data: unknown) {
+    this.manager(sid)
     const input = create.parse(data)
     const temp = temporary()
     const hash = await derive(temp.temporaryPassword)
-    this.authorize(sid,true)
+    this.manager(sid)
     const added = insertUnique(this.db, 'INSERT INTO accounts(id,username,role,hash,temporaryUntil) VALUES(?,?,?,?,?)',randomUUID(),input.username,input.role,hash,temp.temporaryUntil)
     if (!added) throw new AppError('That username is already taken.',409)
     return { ...temp, username: input.username }
   }
-  private other(sid: string, id: string) {
-    const admin = this.authorize(sid,true)
-    if (id === admin.id) throw new AppError('You cannot change your own admin access.',403)
+  private other(sid: Manager, id: string) {
+    const admin = this.manager(sid)
+    if (id === admin?.id) throw new AppError('You cannot change your own admin access.',403)
     const row = this.byId(id)
     if (!row) throw new AppError('Account not found.',404)
     return row
   }
-  update(sid: string, id: string, data: unknown) {
+  update(sid: Manager, id: string, data: unknown) {
     const row = this.other(sid,id)
     const patch = update.parse(data)
     const nextRole: Role = 'role' in patch ? patch.role : row.role
     const disabled = 'disabled' in patch ? Number(patch.disabled) : row.disabled
+    if (row.role==='admin' && !row.disabled && (disabled || nextRole!=='admin') &&
+        !this.db.prepare("SELECT 1 FROM accounts WHERE role='admin' AND disabled=0 AND id<>? LIMIT 1").get(id))
+      throw new AppError('Promote another active workspace admin first.',409)
     this.db.prepare('UPDATE accounts SET role=?, disabled=?, revision=revision+1 WHERE id=?').run(nextRole, disabled, id)
   }
-  async reset(sid: string, id: string) {
+  async reset(sid: Manager, id: string) {
     const row = this.other(sid,id)
+    if(row.disabled) throw new AppError('Enable this account before resetting its password.',409)
     return this.issueTemporary(row, sid)
   }
   async recoverAdmin(name: string) {
@@ -287,7 +298,7 @@ export class Accounts {
     if (row?.role !== 'admin' || row.disabled) throw new AppError('Specify an active admin username.')
     return this.issueTemporary(row)
   }
-  private async issueTemporary(row: Row, sid?: string) {
+  private async issueTemporary(row: Row, sid?: Manager) {
     const temp = temporary()
     const hash = await derive(temp.temporaryPassword)
     if (sid) this.other(sid,row.id)

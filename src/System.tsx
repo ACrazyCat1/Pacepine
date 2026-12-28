@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Building2, ChevronRight, Globe, KeyRound, LogOut, Search, ShieldCheck, UsersRound } from 'lucide-react'
 import { providers, type ProviderInfo, type User, type GroupSummary } from '../shared.ts'
 import { api, Modal } from './ui.tsx'
-import { Avatar, Profile } from './Accounts.tsx'
+import { Avatar, Profile, ManageAccounts } from './Accounts.tsx'
 
 type Overview = {engine:string; redis:string; groups:GroupSummary[]; registration:boolean; providers:ProviderInfo[]}
 type Edit = ProviderInfo | GroupSummary | 'profile'
@@ -10,6 +10,7 @@ type Edit = ProviderInfo | GroupSummary | 'profile'
 export function SystemPage({brand,user}:{brand:ReactNode;user:User}) {
   const [data,set]=useState<Overview>()
   const [tab,switchTo]=useState<'groups'|'providers'>('groups')
+  const [users,manage]=useState<GroupSummary>()
   const [selected,select]=useState<Edit>()
   const [error,fail]=useState('')
   const [busy,wait]=useState(false)
@@ -73,6 +74,9 @@ export function SystemPage({brand,user}:{brand:ReactNode;user:User}) {
         </button>)}</div>
       </>}
     </main>
+    {users && <Modal title={'Users · '+users.name} close={()=>{manage(undefined);void load()}}>
+      <ManageAccounts user={user} workspace={users.slug}/>
+    </Modal>}
     {selected && <Modal title={selected==='profile'?'My account':'slug' in selected?'Manage workspace':providers[selected.provider]+' sign-in'} close={()=>open()} error={error}>
       {selected==='profile'?<Profile open={()=>open()} user={user}/>:'slug' in selected?
         <form className="form" onSubmit={e=>{
@@ -80,6 +84,7 @@ export function SystemPage({brand,user}:{brand:ReactNode;user:User}) {
           const fields=new FormData(e.currentTarget)
           save('workspaces/'+selected.slug,{name:fields.get('name'),disabled:fields.get('access')==='disabled'})
         }}>
+          <button type="button" className="secondary" disabled={busy} onClick={()=>{open();manage(selected)}}><UsersRound size={16}/>Manage users</button>
           <label>Workspace name<input name="name" defaultValue={selected.name} required minLength={2} maxLength={60}/></label>
           <label>Workspace link<input readOnly value={location.origin+'/w/'+selected.slug} onFocus={e=>e.target.select()}/></label>
           <label>Access<select name="access" defaultValue={selected.disabled?'disabled':'active'}><option value="active">Active</option><option value="disabled">Disabled</option></select></label>
