@@ -1,10 +1,11 @@
 export type Category = { id: string; name: string; color: string; icon: string }
-export type Step = { id: string; text: string; completedAt: string | null }
+export type MiniGoal = { id:string; title:string }
+export type Step = { miniGoalId?:string|null; id: string; text: string; completedAt: string | null }
 export type Entry = { at: string; value: number; target: number; action: string }
 export type Goal = {
   id: string; title: string; notes: string; categoryId: string; icon: string
   due: string | null; dueTime?: string | null; dueAt?: number | null; started: string; completedAt: string | null
-  progress: number; target: number; unit: string; steps: Step[]; history: Entry[]
+  progress: number; target: number; unit: string; steps: Step[]; miniGoals?: MiniGoal[]; history: Entry[]
   version: number; sample: boolean
 }
 export type Workspace = { today: string; zone: string; goals: Goal[]; categories: Category[] }
@@ -61,7 +62,7 @@ export function inView(g: Goal, view: string, today: string) {
 export const searchGuide = 'Combine text, "exact phrases", -exclusions, category:Work, status:active|completed|overdue|upcoming, pace:risk|on-track|unrated|overdue, due:today|tomorrow|week|none|YYYY-MM-DD, before:YYYY-MM-DD, after:YYYY-MM-DD. Upcoming is the next 14 days including today. Before and after are exclusive.'
 export function matches(g: Goal, query: string, categories: Category[], today: string) {
   const category = categories.find(c => c.id === g.categoryId)?.name.toLowerCase() ?? ''
-  const haystack = [g.title, g.notes, category, ...g.steps.map(s => s.text)].join(' ').toLowerCase()
+  const haystack = [g.title, g.notes, category, ...(g.miniGoals ?? []).map(m=>m.title), ...g.steps.map(s => s.text)].join(' ').toLowerCase()
   const tokens = query.toLowerCase().match(/(?:[^"\s]+|"[^"]*"?)+/g) ?? []
   return tokens.every(raw => {
     const negated = raw.startsWith('-')

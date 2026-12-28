@@ -1,8 +1,9 @@
+import { Milestones, draftSteps, serializeSteps } from './Milestones.tsx'
 import { useState, type FormEvent } from 'react'
-import { Check, Copy, Download, Eye, EyeOff, UserRound, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react'
+import { Check, Copy, Download, Eye, EyeOff, UserRound, Pencil, RefreshCw, Trash2, X } from 'lucide-react'
 import { colors, forecast, icons, type Category, type Goal } from '../shared.ts'
 import { ManageAccounts, Profile } from './Accounts.tsx'
-import { api, workspaceId, Badge, catOf, Checkbox, formatDate, formatTime, glyphs, Modal, number, Tile, units, type Action, type Panel, type State } from './ui.tsx'
+import { api, workspaceId, Badge, catOf, formatDate, formatTime, glyphs, Modal, number, Tile, units, type Action, type Panel, type State } from './ui.tsx'
 
 type Props = {
   panel: Panel; state: State; initialCategory?: Category; error: string; close: () => void; open: (panel: Panel) => void
@@ -22,8 +23,8 @@ function Editor({ state, initialCategory, goal, act, busy, close }: Props & { go
   const [due, setDue] = useState(goal?.due ?? '')
   const [showIcons, setShow] = useState(false)
   const [checklist, setChecklist] = useState(!!goal?.steps.length)
-  const [steps, setSteps] = useState<{id?:string; text: string; done: boolean}[]>(
-    goal?.steps.length ? goal.steps.map(s => ({ id: s.id, text: s.text, done: !!s.completedAt })) : [{ text: '', done: false }])
+  const [steps,setSteps] = useState(()=>draftSteps(goal))
+  const [groups,setGroups] = useState(goal?.miniGoals ?? [])
   const [unit, setUnit] = useState(goal?.unit ?? '%')
   const Icon = glyphs[icon as keyof typeof glyphs]
   async function save(e: FormEvent<HTMLFormElement>) {
@@ -32,7 +33,7 @@ function Editor({ state, initialCategory, goal, act, busy, close }: Props & { go
     const fields = {
       title: data.get('title'), notes: data.get('notes'), due: due || null, dueTime: data.get('dueTime') || null,
       started: data.get('started'), categoryId: category.id, icon, version: goal?.version,
-      steps: checklist ? steps : [],
+      steps: checklist ? serializeSteps(steps) : [], miniGoals: checklist ? groups : [],
       ...(!checklist && { unit, progress: Number(data.get('progress')), target: Number(data.get('target')) })
     }
     if (await act(goal ? 'goals/' + goal.id : 'goals', goal ? 'PATCH' : 'POST', fields, goal ? 'Goal saved' : 'Goal created')) close()
@@ -63,16 +64,7 @@ function Editor({ state, initialCategory, goal, act, busy, close }: Props & { go
       <label>Target<input type="number" name="target" min="0.000001" max="1000000000000" step="any" defaultValue={goal?.target ?? 100} disabled={checklist} required/></label>
       <label>Unit<input name="unit" required disabled={checklist} maxLength={24} placeholder="e.g. km" value={unit} onChange={e => setUnit(e.target.value)}/></label>
     </div>
-    {checklist && <div className="stepForm">
-      {steps.map((s, i) => <div className="inline" key={i}>
-        <Checkbox checked={s.done} label={'Complete milestone ' + (i+1)}
-          toggle={() => setSteps(steps.map((v, j) => j === i ? {...s, done: !s.done} : v))}/>
-        <input required maxLength={150} placeholder={'Milestone ' + (i+1)} value={s.text}
-          onChange={e => setSteps(steps.map((v, j) => j === i ? {...s, text:e.target.value} : v))}/>
-        {steps.length > 1 && <button type="button" className="iconBtn" aria-label="Remove milestone" onClick={() => setSteps(steps.filter((_, j) => i !== j))}><X size={17}/></button>}
-      </div>)}
-      {steps.length < 100 && <button type="button" className="link" onClick={() => setSteps([...steps, {text:'', done:false}])}><Plus size={16}/> Add milestone</button>}
-    </div>}
+    {checklist && <Milestones steps={steps} groups={groups} change={setSteps} editGroups={setGroups} zone={state.zone}/>}
     <label>Notes<textarea name="notes" rows={3} defaultValue={goal?.notes} placeholder="Add details or a plan…" maxLength={6000}/></label>
     {goal?.sample && <small>This is a sample goal. Clearing samples will also remove its edits.</small>}
     <div className="actions"><button type="button" className="secondary" onClick={close}>Cancel</button>
@@ -112,10 +104,9 @@ function Detail({ goal: g, open, state, act, busy }: Props & { goal: Goal }) {
       <span className="bar"><i style={{width: f.percent + '%'}}/></span>
       <small>{number(g.progress)} of {units(g.target, g.unit)}</small>
     </div>
-    {g.steps.length ? <div className="steps">{g.steps.map(s => <div key={s.id} className="inline">
-      <Checkbox checked={!!s.completedAt} label={s.text} toggle={() => update({stepId:s.id, stepDone:!s.completedAt})}/>
-      <div><span>{s.text}</span>{s.completedAt && <small>{formatTime(s.completedAt, state.zone)}</small>}</div>
-    </div>)}</div> : !g.completedAt && <form className="update" onSubmit={e => {
+    {g.steps.length ? <Milestones steps={draftSteps(g)} groups={g.miniGoals ?? []} zone={state.zone}
+      busy={busy} change={steps=>update({steps:serializeSteps(steps)})}
+      toggle={step=>update({stepId:step.id,stepDone:!step.done})}/> : !g.completedAt && <form className="update" onSubmit={e => {
       e.preventDefault()
       update({ progress: Number(new FormData(e.currentTarget).get('value')) })
     }}>

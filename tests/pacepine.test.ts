@@ -278,3 +278,21 @@ test('goal times use workspace time and affect overdue filters at the deadline',
   assert.throws(()=>db.write({dueTime:'10:30'},goal.id))
   assert.throws(()=>db.write({due:today,dueTime:'24:00'},goal.id))
 })
+
+test('moving milestones preserves timestamps and counts only individual checks',t=>{
+  const db=new Store(':memory:',false)
+  t.after(()=>db.db.close())
+  const miniGoals=[{id:'prep',title:'Preparation'},{id:'finish',title:'Finishing'}]
+  const g=db.write({title:'Project',miniGoals,steps:[{text:'Gather',done:true,miniGoalId:'prep'},{text:'Build'}]})
+  const [first,last]=g.steps
+  const moved=db.write({steps:[{id:last.id,text:last.text},{id:first.id,text:first.text,miniGoalId:'finish'}]},g.id)
+  assert.equal(moved.steps[1].completedAt,first.completedAt)
+  assert.equal(moved.steps[1].miniGoalId,'finish')
+  assert.equal(moved.progress,1)
+  assert.equal(moved.target,2)
+  assert.equal(moved.history.length,g.history.length)
+  assert.ok(matches(moved,'Finishing',db.categories(),db.today()))
+  assert.throws(()=>db.write({miniGoals:[]},g.id),/Unknown mini-goal/)
+  assert.throws(()=>db.write({miniGoals:[miniGoals[0],miniGoals[0]]},g.id),/Duplicate/)
+  assert.ok(db.write({stepId:last.id,stepDone:true},g.id).completedAt)
+})

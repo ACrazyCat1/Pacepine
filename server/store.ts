@@ -14,7 +14,8 @@ export class AppError extends Error {
 }
 
 const title = z.string().trim().min(1).max(150)
-const step = z.strictObject({ id: z.uuid().optional(), text: title, done: z.boolean().optional() })
+const groupId = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/)
+const step = z.strictObject({ miniGoalId:groupId.nullable().optional(), id: z.uuid().optional(), text: title, done: z.boolean().optional() })
 const measure = z.number().min(0).max(1e12)
 export const categoryInput = z.strictObject({
   name: z.string().trim().min(1).max(32).regex(/^[^"\n]+$/),
@@ -26,6 +27,7 @@ export const goalInput = z.strictObject({
   dueTime: z.iso.time({precision:-1}).nullable().optional(),
   started: z.iso.date().optional(), target: measure.min(0.000001).optional(),
   progress: measure.optional(), unit: z.string().trim().min(1).max(24).optional(),
+  miniGoals: z.array(z.strictObject({id:groupId,title})).max(100).optional(),
   steps: z.array(step).max(100).optional()
 })
 export const changes = goalInput.partial().extend({
@@ -128,6 +130,9 @@ export class Store {
     if (deadline && deadline.toTimeString().slice(0,5) !== dueTime)
       throw new AppError('This time is skipped by a clock change. Choose another time.')
     const history = old?.history ?? []
+    const miniGoals = patch.miniGoals ?? (patch.steps?.length === 0 ? [] : old?.miniGoals ?? [])
+    const groups = new Set(miniGoals.map(m=>m.id))
+    if (groups.size !== miniGoals.length) throw new AppError('Duplicate mini-goal ID.')
     let steps: Step[] = old?.steps ?? []
     if (patch.steps) {
       const seen = new Set()
@@ -136,9 +141,12 @@ export class Store {
         if (s.id && (!existing || seen.has(s.id))) throw new AppError('Unknown or duplicate milestone.')
         seen.add(s.id)
         const done = s.done ?? !!existing?.completedAt
-        return { id: s.id ?? randomUUID(), text: s.text, completedAt: done ? existing?.completedAt ?? now : null }
+        const miniGoalId = s.miniGoalId === undefined ? existing?.miniGoalId ?? null : s.miniGoalId
+        return { miniGoalId, id: s.id ?? randomUUID(), text: s.text, completedAt: done ? existing?.completedAt ?? now : null }
       })
     }
+    if (miniGoals.length && !steps.length) throw new AppError('Add at least one milestone.')
+    if (steps.some(s=>s.miniGoalId && !groups.has(s.miniGoalId))) throw new AppError('Unknown mini-goal. Move its milestones before removing it.')
     if (patch.stepId || patch.stepDone !== undefined) {
       const item = steps.find(s => s.id === patch.stepId)
       if (!item || patch.stepDone === undefined) throw new AppError('Give a valid milestone ID and completion state.')
@@ -176,7 +184,7 @@ export class Store {
       id: id ?? randomUUID(), title: patch.title ?? old!.title, notes: patch.notes ?? old?.notes ?? '',
       categoryId: category.id, icon: patch.icon ?? old?.icon ?? category.icon,
       due, dueTime, dueAt: deadline?.getTime() ?? null,
-      started, completedAt, steps, progress, target, unit, history,
+      started, completedAt, steps, miniGoals, progress, target, unit, history,
       version: (old?.version ?? 0) + 1, sample: old?.sample ?? false
     })
   }
