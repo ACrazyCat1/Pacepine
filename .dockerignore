@@ -1,0 +1,8 @@
+*
+!package*.json
+!tsconfig.json
+!shared.ts
+!server
+!public
+!index.html
+!src

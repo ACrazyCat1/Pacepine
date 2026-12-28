@@ -1,0 +1,20 @@
+name: pacepine
+services:
+  pacepine:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${PACEPINE_BIND:-127.0.0.1}:${PACEPINE_PORT:-4180}:4180"
+    environment:
+      PACEPINE_BIND: ${PACEPINE_BIND:-127.0.0.1}
+      TZ: ${TZ:-UTC}
+      SEED_DEMO: ${SEED_DEMO:-true}
+      PACEPINE_PASSWORD: ${PACEPINE_PASSWORD:-}
+      PACEPINE_ORIGIN: ${PACEPINE_ORIGIN:-}
+    volumes:
+      - goals:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+volumes:
+  goals:

@@ -1,0 +1,194 @@
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash, generateKeyPairSync, sign } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { TOTP } from 'otpauth'
+import { Accounts } from '../server/accounts.ts'
+import { makeServer } from '../server/http.ts'
+import { Store } from '../server/store.ts'
+import { providers } from '../shared.ts'
+
+const password='Pass42!!'
+const admin={username:'owner',password}
+const cookie=(r:Response)=>r.headers.get('set-cookie')?.split(';')[0]??''
+function folder(t:TestContext){
+  const dir=mkdtempSync(join(tmpdir(),'pacepine-tenant-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  return dir
+}
+async function start(t:TestContext,dir:string) {
+  const db=new Store(join(dir,'pacepine.sqlite'),true)
+  const server=makeServer(db)
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  const addr=server.address()
+  assert.ok(addr && typeof addr==='object')
+  const origin='http://127.0.0.1:'+addr.port
+  let closed=false
+  const close=async()=>{
+    if(closed)return
+    closed=true
+    server.closeAllConnections()
+    server.close()
+    await once(server,'close')
+    db.db.close()
+  }
+  t.after(close)
+  const request=(path:string,auth='',fields?:object,method=fields?'POST':'GET')=>fetch(origin+'/api/'+path,{
+    headers:{cookie:auth,'Content-Type':'application/json'},method,body:JSON.stringify(fields),redirect:'manual'
+  })
+  async function system() {
+    const db=new DatabaseSync(join(dir,'system.sqlite'))
+    const temp=await new Accounts(db).provision('sysadmin')
+    db.close()
+    const r=await request('system/login','',{username:'sysadmin',password:temp.temporaryPassword,nextPassword:password})
+    assert.equal(r.status,200)
+    return cookie(r)
+  }
+  return {request,close,origin,system}
+}
+
+test('workspaces, tokens, sessions and system administrators are independent, including after restart',async t=>{
+  const dir=folder(t)
+  const first=await start(t,dir)
+  const {request}=first
+  assert.equal((await request('system/setup','',admin)).status,401)
+  const system=await first.system()
+  assert.equal((await request('state',system)).status,401)
+  assert.equal((await request('system/state',system)).status,404)
+  assert.equal((await request('system/token',system)).status,404)
+  const main=cookie(await request('setup','',admin))
+  assert.equal((await request('system/overview',main)).status,401)
+  const add=(slug:string)=>request('register','',{slug,name:slug,...admin})
+  for (const bad of ['main','admin','system','../../outside']) assert.ok(!(await add(bad)).ok)
+  const a=cookie(await add('team-one')),b=cookie(await add('team-two'))
+  assert.equal((await add('team-one')).status,409)
+  assert.equal((await request('w/team-one/state',b.replace('team-two','team-one'))).status,401)
+  assert.equal((await request('w/team-two/accounts',a)).status,401)
+  assert.equal((await request('w/team-one/system/overview',a)).status,404)
+  const goal=await (await request('w/team-one/goals',a,{title:'Private'})).json()
+  assert.equal((await request('w/team-two/goals/'+goal.id,b,{progress:10},'PATCH')).status,404)
+  assert.equal((await (await request('w/team-two/state',b)).json()).goals.length,0)
+  assert.equal((await (await request('state',main)).json()).goals.length,12)
+  const token=(await (await request('w/team-one/token',a)).json()).token
+  const mcp=(slug:string)=>fetch(first.origin+'/mcp/'+slug,{headers:{Authorization:'Bearer '+token}})
+  assert.equal((await mcp('team-two')).status,401)
+  assert.equal((await mcp('team-one')).status,405)
+  assert.equal((await request('system/workspaces/team-one',system,{disabled:true},'PATCH')).status,200)
+  assert.equal((await request('w/team-one/state',a)).status,423)
+  assert.equal((await mcp('team-one')).status,423)
+  await request('system/workspaces/team-one',system,{disabled:false,name:'Updated group'},'PATCH')
+  assert.equal((await request('w/team-one/state',a)).status,401)
+  await request('system/registration',system,{registration:false},'PATCH')
+  assert.equal((await add('team-three')).status,403)
+  await first.close()
+  const newServer=await start(t,dir)
+  const auth=cookie(await newServer.request('w/team-one/login','',admin))
+  const state=await (await newServer.request('w/team-one/state',auth)).json()
+  assert.equal(state.goals[0].title,'Private')
+  assert.equal(state.workspace,'Updated group')
+  assert.equal((await (await newServer.request('registration')).json()).registration,false)
+})
+
+test('password complexity, encrypted TOTP, replay rejection and single-use recovery',async t=>{
+  const dir=folder(t)
+  const first=await start(t,dir)
+  for (const weak of ['short','password9!','NODIGITS!!a','NoSymbol1','NOLOWER1!']) {
+    assert.equal((await first.request('setup','',{...admin,password:weak})).status,400)
+  }
+  const initial=cookie(await first.request('setup','',admin))
+  const prior=cookie(await first.request('login','',admin))
+  const {secret,qr}=await (await first.request('mfa/enroll',initial,{password})).json()
+  assert.ok(qr.startsWith('data:image/png;base64,'))
+  const otp=new TOTP({secret})
+  const previous=otp.generate({timestamp:Date.now()-30000})
+  const {codes}=await (await first.request('mfa/activate',initial,{code:previous})).json()
+  assert.equal(codes.length,8)
+  assert.equal((await first.request('state',prior)).status,401)
+  await first.close()
+  const storage=new DatabaseSync(join(dir,'pacepine.sqlite'),{readOnly:true})
+  const row=storage.prepare('SELECT secret,recovery FROM authenticators').get()!
+  assert.notEqual(secret,row.secret)
+  assert.ok(!String(row.recovery).includes(codes[0]))
+  storage.close()
+  const {request}=await start(t,dir)
+  const pending=cookie(await request('login','',admin))
+  assert.equal((await request('state',pending)).status,401)
+  assert.equal((await request('verify',pending,{code:previous})).status,400)
+  const code=otp.generate()
+  const verified=cookie(await request('verify',pending,{code}))
+  assert.equal((await request('state',verified)).status,200)
+  const next=cookie(await request('login','',admin))
+  assert.equal((await request('verify',next,{code})).status,400)
+  assert.equal((await request('verify',next,{code:codes[0]})).status,200)
+  const third=cookie(await request('login','',admin))
+  assert.equal((await request('verify',third,{code:codes[0]})).status,400)
+  assert.equal((await request('mfa/disable',verified,{password,code:codes[1]})).status,200)
+  assert.equal((await request('state',cookie(await request('login','',admin)))).status,200)
+})
+
+test('provider discovery, PKCE, signed ID tokens, account linking and MFA after SSO',async t=>{
+  const {origin,request,system}=await start(t,folder(t))
+  const operator=await system()
+  const owner=cookie(await request('setup','',admin))
+  const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048})
+  const original=globalThis.fetch
+  let nonce='',challenge='',issuer='',clientId=''
+  const encode=(o:object)=>Buffer.from(JSON.stringify(o)).toString('base64url')
+  t.mock.method(globalThis,'fetch',async (url:URL|string,init?:RequestInit)=>{
+    const target=String(url)
+    if(target.startsWith(origin+'/')) return original(url,init)
+    if(target.endsWith('/.well-known/openid-configuration')){
+      issuer=target.split('/.well-known/')[0]
+      return Response.json({issuer,authorization_endpoint:issuer+'/authorize',token_endpoint:issuer+'/token',
+        jwks_uri:issuer+'/keys',id_token_signing_alg_values_supported:['RS256']})
+    }
+    if(target===issuer+'/keys') return Response.json({keys:[{...publicKey.export({format:'jwk'}),kid:'demo',alg:'RS256'}]})
+    if(target===issuer+'/token'){
+      const form=new URLSearchParams(String(init!.body))
+      assert.equal(createHash('sha256').update(form.get('code_verifier')!).digest('base64url'),challenge)
+      const iat=Math.floor(Date.now()/1000)
+      const data=encode({alg:'RS256',kid:'demo'})+'.'+encode({iss:issuer,sub:'unique-subject',nonce,aud:clientId,iat,exp:iat+300})
+      const sig=sign('RSA-SHA256',Buffer.from(data),privateKey).toString('base64url')
+      return Response.json({access_token:'test',token_type:'Bearer',id_token:data+'.'+sig})
+    }
+    throw Error('Unexpected outbound request')
+  })
+  for(const provider of Object.keys(providers)) {
+    clientId=provider+'-client'
+    const cfg={enabled:true,clientId,secret:'mock-client-value',method:provider==='openai'?'basic':'post'}
+    const path='system/providers/'+provider
+    assert.equal((await request(path,owner,cfg,'PATCH')).status,401)
+    assert.equal((await request(path,operator,cfg,'PATCH')).status,200)
+    assert.ok(!(await (await request('system/overview',operator)).text()).includes(cfg.secret))
+    const flow=async(link:boolean)=>{
+      const start=await request('sso/start',link?owner:'',{provider,link,password})
+      assert.equal(start.status,200)
+      const params=new URL((await start.json()).url).searchParams
+      assert.equal(params.get('scope'),provider==='openai'?'openid profile email':'openid')
+      assert.equal(params.get('redirect_uri'),origin+'/api/oidc/'+provider+'/callback')
+      nonce=params.get('nonce')!;challenge=params.get('code_challenge')!
+      const callback='oidc/'+provider+'/callback?code=demo&state='+params.get('state')
+      assert.equal((await request(callback)).status,400)
+      const r=await request(callback,cookie(start))
+      assert.equal((await request(callback,cookie(start))).status,400)
+      return r
+    }
+    assert.equal((await flow(false)).headers.get('location'),'/?sso=unlinked')
+    assert.equal((await flow(true)).headers.get('location'),'/?sso=linked')
+    if (provider==='claude') {
+      const otp=await (await request('mfa/enroll',owner,{password})).json()
+      assert.equal((await request('mfa/activate',owner,{code:new TOTP({secret:otp.secret}).generate()})).status,200)
+    }
+    const signed=await flow(false)
+    assert.equal(signed.headers.get('location'),'/?sso=signed-in')
+    const auth=signed.headers.getSetCookie().find(x=>x.startsWith('pacepine='))!.split(';')[0]
+    const session=await (await request('session',auth)).json()
+    if(provider==='claude') assert.ok(!session.user && session.pending)
+    else assert.equal(session.user.username,'owner')
+  }
+})

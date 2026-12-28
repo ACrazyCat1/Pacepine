@@ -1,0 +1,144 @@
+# Pacepine
+
+A shared goal tracker for your own server. Each workspace has a separate SQLite database for its dashboard and MCP tools. There is no external database, font service, or AI account to configure.
+
+## Run with Docker Compose
+
+```sh
+docker compose up --build -d --wait
+docker compose ps
+```
+
+Open [Pacepine](http://127.0.0.1:4180). The default Docker port is bound to loopback. On first launch, create the main workspace admin account and provision the separate system administrator as described below. Until setup is finished, anyone who can reach the app and supply the configured setup key, if any, can claim this account. Complete setup before opening access to others.
+
+Use **Settings → Remove sample goals** to clear the examples, including edits to them. Your own goals are kept. For an empty first launch, set `SEED_DEMO=false` before initializing the database. Samples are only inserted once.
+
+### Configuration
+
+Edit `.env` beside [compose.yaml](compose.yaml). See [.env.example](.env.example). Apply settings with `docker compose up -d --wait`.
+
+| Setting | Meaning |
+| --- | --- |
+| `TZ` | Workspace time zone for deadlines, daily pace, and displayed timestamps. Defaults to UTC when unset. |
+| `PACEPINE_PORT` | Published port, default 4180. |
+| `PACEPINE_PASSWORD` | First-admin setup key, optional for localhost. An existing workspace password serves as this key. After setup, only individual credentials work for browser login. |
+| `PACEPINE_ORIGIN` | Exact external origin including scheme and nonstandard port, e.g. `https://goals.example.org`. Requires a setup key. |
+| `PACEPINE_BIND` | Host address, default 127.0.0.1. External bindings require a setup key and origin. |
+| `SEED_DEMO` | Set to false before first launch to skip the examples. |
+
+For a reverse proxy on the same host, keep the loopback binding, configure the external origin and a strong setup key, terminate HTTPS at the proxy, and preserve the original Host header. Keep `.env` private. Keep the setup key configured for external deployments. It cannot reset a password or create a second first admin.
+
+## Workspaces
+
+The original workspace is available at [the home page](http://127.0.0.1:4180/) and [main](http://127.0.0.1:4180/w/main). Existing accounts, password hashes, goals, categories and agent credentials are preserved. Each new workspace starts empty. Separate groups can use the same username.
+
+- [Create a workspace](http://127.0.0.1:4180/signup) with a name, a unique workspace ID and the credentials for its first workspace admin. Registration is open by default and can be closed in system administration.
+- [Find a workspace](http://127.0.0.1:4180/login) using the ID, or visit `/w/your-team` directly. Members can copy their workspace link from Settings.
+- Only a workspace admin can add more accounts to that workspace. Creating a workspace never grants access to any other group.
+- **Members** can view, create, edit, complete, reopen, delete and export the goals within their workspace.
+- **Workspace admins** also manage accounts, categories, sample data and the shared MCP token. They cannot disable or demote their own account.
+- Open **Manage accounts → Add account** to choose a username and role. Usernames are case-insensitive and use 3–32 letters, digits, dots, underscores or hyphens. Start with a letter or digit.
+- Share the generated temporary password privately. It is displayed once, expires in 24 hours, and must be replaced with a personal password of at least 8 characters with an uppercase letter, a lowercase letter, a number and a symbol before workspace access. Existing passwords remain valid until changed. Select the account and use **Reset password** to issue a replacement.
+- Select an account to change its role or disable it. These operations revoke its browser sessions and leave goals intact. An enabled account can sign in again.
+- Open your initials in the header to change your password or sign out. Passwords use salted scrypt hashes. Browser sessions expire after seven days or a server restart. Changing a password signs out other devices.
+
+## System administration
+
+A system admin is separate from a workspace admin. On a fresh installation run the following once on the Docker host. Keep the terminal output private.
+
+```sh
+docker compose exec pacepine node server/operator.ts init sysadmin
+```
+
+Use the temporary password at [System administration](http://127.0.0.1:4180/admin) within 24 hours and choose a personal password. If it expires, run `docker compose exec pacepine node server/operator.ts reset sysadmin`. The reset preserves any configured second factor.
+
+The system console shows workspace names, IDs and counts. It can change names, close or reopen public registration, disable and restore individual workspaces, and manage SSO configuration. Disabling a group revokes its sessions and blocks its API and MCP access. The system login does not grant access to workspace goals. There are no subscriptions or payments.
+
+### Two-step verification
+
+From your initials, open **My account → Sign-in & security → Set up authenticator**. Confirm your password, scan the QR code locally or type the setup key, then verify a six-digit code. Store the eight single-use recovery codes offline. A code used for enrollment cannot be reused at sign-in. Use a new code every 30 seconds. Both password and provider sign-ins require this check when enabled.
+
+You can enter a recovery code instead of a time-based code. If you lose your phone, use a second unused recovery code and your current password to turn off the old factor before pairing a replacement. Password resets alone do not remove MFA.
+
+### Single sign-on
+
+Open **System administration → Sign-in providers**. Register a web application with each service you want to enable. Copy the exact redirect URI displayed in Pacepine, including the scheme and hostname. Use the same origin for your sign-in. For a remote deployment, configure HTTPS and `PACEPINE_ORIGIN` before registering the URLs.
+
+| Provider | Configuration | Callback path |
+| --- | --- | --- |
+| [Google](https://developers.google.com/identity/openid-connect/openid-connect) | Web client ID and secret | `/api/oidc/google/callback` |
+| [Microsoft](https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc) | Web client ID, secret and tenant ID or `common` | `/api/oidc/microsoft/callback` |
+| [OpenAI / ChatGPT](https://developers.openai.com/siwc/website) | Approved client ID and registered token authentication method. Supply the secret for a confidential client. | `/api/oidc/openai/callback` |
+| [Claude](https://platform.claude.com/docs/en/manage-claude/oauth-apps/sign-in-with-claude-setup) | Confidential sign-in app with client ID and client secret | `/api/oidc/claude/callback` |
+
+Providers start disabled. After enabling one, each person signs in with their password and connects the provider under **My account → Sign-in & security**. The same process applies to system administrators. Linking is explicit and specific to an account in one workspace. It uses the verified issuer, subject and client ID. Matching an email never creates membership. Only identity scopes are requested and access or refresh tokens are not retained.
+
+### Workspace admin recovery
+
+If no other admin can reset your password, use the Docker host to issue a temporary password for your existing, enabled admin account. Replace `your-username` with its username. Append the workspace ID for a group other than main. This ends its browser sessions. Keep the terminal output private.
+
+```sh
+docker compose exec pacepine node server/recover.ts your-username
+```
+
+## Track goals
+
+- Create a **measured goal** with a starting total, target and unit, or a **milestone goal** with equally weighted steps. Select the goal name or its progress bar for updates, forecast, history, and editing.
+- The checkbox completes the entire goal and timestamps it. Reaching the numeric target or finishing all milestones also completes it. Reopening retains activity history.
+- **Upcoming** covers today through 14 days from today. An unfinished goal becomes overdue at the next local midnight after its deadline. The bell lists overdue goals and deadlines within seven days.
+- **Overall progress** averages all goal percentages. The change in percentage points compares the current set of goals with their progress seven days ago, using zero for missing history.
+- **Goal pace** uses total progress divided by elapsed calendar days since the start, with a minimum of one day. The estimate rounds remaining work up to whole days at that average. It assumes steady progress. No estimate is shown until there is progress. A projected miss, or no progress after two days or by the deadline, flags a goal at risk. Goals without deadlines are unrated.
+- The appearance switch follows the system initially. The browser remembers your theme and list or grid preference.
+
+### Search
+
+Press **Ctrl K** or **⌘ K** to search across all goals. Use the sliders button to build filters. Terms combine with AND. Quotes keep a phrase together, and a minus sign excludes a term. Text matches titles, notes, categories, and milestone names.
+
+| Example | Finds |
+| --- | --- |
+| `"design system" -archive` | Exact phrase without the word archive |
+| `category:"Long term" status:active` | Active goals in a named category |
+| `status:upcoming pace:risk` | Upcoming goals at risk |
+| `due:week -status:completed` | Unfinished goals due today or in the following six days |
+| `after:2027-01-01 before:2027-02-01` | Deadlines strictly between two dates |
+| `due:none` | Goals without a deadline |
+
+Other values include `status:completed`, `status:overdue`, `pace:on-track`, `pace:unrated`, `pace:overdue`, `due:today`, `due:tomorrow` and `due:YYYY-MM-DD`.
+
+## Connect an agent
+
+As a workspace admin, open **MCP server** and copy the endpoint and bearer token. The MCP server identifies itself as `pacepine` with the display title **Pacepine**. Configure your MCP client for **Streamable HTTP** at `http://127.0.0.1:4180/mcp` with an `Authorization` header of `Bearer <token>`. Other workspaces use `/mcp/your-team` and their own bearer tokens. Use your HTTPS origin for remote clients. Store the token in the client's secret manager. The token grants workspace goal access independently of browser accounts. Disabling or demoting someone does not revoke a token they copied. Rotate it to invalidate it for every client, including after upgrading if it was shared previously.
+
+| Tool | Purpose |
+| --- | --- |
+| `list_goals` | Get the workspace date, time zone, categories, goal IDs and forecasts. Optional `query` accepts the search syntax above. |
+| `get_goal` | Retrieve the plan, history, milestone IDs and version. |
+| `create_goal` | Plan a measured goal or milestone checklist. |
+| `update_goal` | Edit fields, set absolute progress, toggle a step, mark complete or reopen. Include the latest `version` to catch conflicting edits. |
+
+Example arguments to `create_goal` for a milestone plan
+
+```json
+{
+  "title": "Publish a field guide",
+  "categoryId": "personal",
+  "due": "2027-06-30",
+  "steps": [{"text": "Write a draft"}, {"text": "Review illustrations"}, {"text": "Publish"}]
+}
+```
+
+For measured goals omit `steps` and provide `progress`, `target` and `unit`. For one milestone update pass `id`, `version`, `stepId` and `stepDone`. Supplying a new `steps` array replaces the entire checklist. Preserve IDs for steps you keep. The dashboard refreshes when focused and every 15 seconds while visible.
+
+## Data and maintenance
+
+The Docker volume `pacepine_goals` contains the main database, `system.sqlite`, a `workspaces` directory, and `security.key` for encrypted provider secrets and authenticator keys. Back up all of `/data` together. Losing the key prevents decryption. Keep backups private. `docker compose down` keeps it. **Adding `-v` deletes it.** Settings can export the goals and their history as JSON. For a full backup copy the stopped data directory into a fresh, private location.
+
+```sh
+docker compose stop pacepine
+docker compose cp pacepine:/data ./pacepine-backup
+docker compose start pacepine
+```
+
+## Local development
+
+Use Node.js 24.12 or newer. Run `npm ci`, `npm run build`, then `npm start`. Set another `PORT` if Compose is running. Local data defaults to `./data`. Run `npm test` for storage, HTTP and MCP integration tests. After a build, `npm run test:ui` uses isolated temporary databases and headless Chrome. Set `CHROME_PATH` to a local Chromium executable or install Playwright Chromium with `npx playwright install chromium`.
