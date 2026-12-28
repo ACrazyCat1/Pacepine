@@ -1,4 +1,5 @@
-import { DatabaseSync } from 'node:sqlite'
+import { cacheStatus } from './cache.ts'
+import { engine, type Database, openDatabase, schema, insertUnique, External } from './database.ts'
 import { dirname, join } from 'node:path'
 import { existsSync, mkdirSync } from 'node:fs'
 import { z } from 'zod'
@@ -21,7 +22,7 @@ export const groupPath = (slug:string) => slug==='system' ? '/admin' : slug==='m
 export const cookieName = (slug:string) => slug==='main' ? 'pacepine' : 'pacepine_'+slug
 
 export class Platform {
-  db:DatabaseSync
+  db:Database
   system:Accounts
   providers:SignInProviders
   private dir:string | undefined
@@ -34,12 +35,13 @@ export class Platform {
     this.dir=location ? dirname(location) : undefined
     if (this.dir) mkdirSync(join(this.dir,'workspaces'),{recursive:true})
     this.vault=new Vault(this.dir ? join(this.dir,'security.key') : undefined)
-    this.db=new DatabaseSync(this.dir ? join(this.dir,'system.sqlite') : ':memory:')
-    this.db.exec(`PRAGMA journal_mode=WAL;
+    this.db=openDatabase(this.dir ? join(this.dir,'system.sqlite') : ':memory:','system')
+    schema(this.db, 'platform', `PRAGMA journal_mode=WAL;
       CREATE TABLE IF NOT EXISTS workspaces(slug TEXT PRIMARY KEY,name TEXT NOT NULL,created TEXT NOT NULL,disabled INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY, registration INTEGER NOT NULL);
       INSERT OR IGNORE INTO config VALUES(1,1);`)
-    this.db.prepare("INSERT OR IGNORE INTO workspaces(slug,name,created) VALUES('main','Main workspace',?)").run(new Date().toISOString())
+    if(this.db instanceof External) insertUnique(this.db,'INSERT INTO config VALUES(1,1)')
+    insertUnique(this.db,"INSERT INTO workspaces(slug,name,created) VALUES('main','Main workspace',?)",new Date().toISOString())
     this.system=new Accounts(this.db,'',this.vault)
     this.providers=new SignInProviders(this.db,this.vault)
     this.spaces.set('main',{store:main,accounts:new Accounts(main.db,setupKey,this.vault)})
@@ -61,8 +63,8 @@ export class Platform {
     const current=this.spaces.get(slug)
     if (current) return current
     const file=this.file(slug)
-    if (!existsSync(file)) throw new AppError('Workspace storage is unavailable.',503)
-    const store=new Store(file,false)
+    if (!(this.db instanceof External) && !existsSync(file)) throw new AppError('Workspace storage is unavailable.',503)
+    const store=new Store(file,false,slug)
     const next={store,accounts:new Accounts(store.db,'',this.vault)}
     this.spaces.set(slug,next)
     return next
@@ -75,14 +77,14 @@ export class Platform {
     const {slug,name,username,password}=registration.parse(data)
     const path=this.file(slug)
     if (reserved.has(slug) || this.pending.has(slug) || this.db.prepare('SELECT 1 FROM workspaces WHERE slug=?').get(slug)
-      || (this.dir && existsSync(path))) throw new AppError('This workspace ID is in use.',409)
+      || (!(this.db instanceof External) && this.dir && existsSync(path))) throw new AppError('This workspace ID is in use.',409)
     this.pending.add(slug)
     let store:Store|undefined
     try {
       // Validate and hash first, so invalid registrations never create workspace files.
       const owner=await Accounts.prepareOwner({username,password})
       if (!this.registration()) throw new AppError('Workspace registration is closed.',403)
-      store=new Store(path,false)
+      store=new Store(path,false,slug)
       const accounts=new Accounts(store.db,'',this.vault)
       const sid=accounts.createOwner(owner)
       this.db.prepare('INSERT INTO workspaces(slug,name,created) VALUES(?,?,?)').run(slug,name,new Date().toISOString())
@@ -100,7 +102,7 @@ export class Platform {
       const count=(table:string)=>store.db.prepare('SELECT count(*) AS n FROM '+table).get()!.n
       return {...group,members:count('accounts'),goals:count('goals')}
     })
-    return {groups, registration:this.registration(),providers:this.providers.list()}
+    return {groups, engine, redis:cacheStatus(), registration:this.registration(),providers:this.providers.list()}
   }
   edit(slug:string,data:unknown) {
     const group=this.group(slug)

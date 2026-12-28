@@ -1,6 +1,31 @@
 # Pacepine
 
-A shared goal tracker for your own server. Each workspace has a separate SQLite database for its dashboard and MCP tools. There is no external database, font service, or AI account to configure.
+A self-hosted goal tracker with isolated workspaces and MCP tools. SQLite is built in. PostgreSQL, MySQL, MariaDB and Redis are optional.
+
+## Storage options
+
+Compose names the container `pacepine` and uses the `pacepine_goals` volume. Run one app instance per installation. Leave both URLs blank to keep SQLite and disable caching. The system administrator can see the selected database and Redis connection status at `/admin`.
+
+Set `PACEPINE_DATABASE_URL` in a private `.env` file to use one dedicated database. Use a hostname reachable from the container, URL-encode credentials and grant the application table creation and read/write privileges. Example URLs are in `.env.example`. Workspace tables use separate prefixes. System accounts, provider configuration and workspace records all use the selected engine. Keep the original `/data/security.key` volume with your database backup. A failed SQL connection stops the app. The single SQL connection serializes statements, so use a nearby server.
+
+SQL connections default to verified TLS. Only use `?sslmode=disable` on a trusted private network. For MySQL authentication requiring a pinned public key, mount the trusted server public key read-only and set `PACEPINE_MYSQL_PUBLIC_KEY` to its container path. For a private certificate authority, mount the CA and set `NODE_EXTRA_CA_CERTS` in the container environment.
+
+Set `PACEPINE_REDIS_URL` to a private `rediss://` or `redis://` endpoint to cache dashboard and MCP goal lists. Redis holds goal content for up to 60 seconds. Protect access accordingly. Each workspace invalidates its cache on goal changes and restart. If Redis is unavailable the app reads directly from SQL. Accounts, sessions and MCP tokens stay out of Redis.
+
+### Move an existing installation to an external SQL server
+
+Back up the stopped volume first. Set the SQL URL to a fresh database, then run the following from the stack directory.
+
+```sh
+docker compose stop pacepine
+docker compose build pacepine
+docker compose run --rm pacepine node server/import.ts
+docker compose up -d --wait
+```
+
+The import copies system data and all registered workspaces in one transaction. It refuses populated target tables and preserves SQLite. If the import fails, clear the SQL URL to restart on SQLite. After new writes on the remote server, the original SQLite files are an older snapshot. Back up the external database separately.
+
+For integration testing, set both URLs to disposable services and run `node tests/storage.ts`. This writes test workspaces.
 
 ## Run with Docker Compose
 

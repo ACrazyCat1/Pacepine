@@ -170,7 +170,7 @@ export function makeServer(store: Store, setupKey = '', appOrigin = '') {
           return json(res,{ok:true})
         }
         const store=space.store
-        if (route==='/api/state' && method==='GET') return json(res,{...store.state(),user,workspace:platform.group(slug).name})
+        if (route==='/api/state' && method==='GET') return json(res,{...await store.cachedState(),user,workspace:platform.group(slug).name})
         if (route === '/api/accounts') {
           if (method === 'GET') return json(res, accounts.list(sid))
           if (method === 'POST') return json(res, await accounts.add(sid, data), 201)

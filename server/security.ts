@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import type { DatabaseSync } from 'node:sqlite'
+import { type Database, schema, insertUnique } from './database.ts'
 import { Secret, TOTP } from 'otpauth'
 import QRCode from 'qrcode'
 import { AppError } from './store.ts'
@@ -39,13 +39,13 @@ function counter(secret:string, code:string, previous = -1) {
 }
 
 export class Factors {
-  private db: DatabaseSync
+  private db: Database
   private vault: Vault
   private enrolling = new Map<string,{secret:string;expires:number}>()
-  constructor(db: DatabaseSync, vault:Vault) {
+  constructor(db: Database, vault:Vault) {
     this.db=db
     this.vault=vault
-    db.exec(`CREATE TABLE IF NOT EXISTS authenticators(userId TEXT PRIMARY KEY, secret TEXT NOT NULL,
+    schema(db, 'security', `CREATE TABLE IF NOT EXISTS authenticators(userId TEXT PRIMARY KEY, secret TEXT NOT NULL,
       counter INTEGER NOT NULL, recovery TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS identities(userId TEXT NOT NULL, provider TEXT NOT NULL,
         clientId TEXT NOT NULL, issuer TEXT NOT NULL, subject TEXT NOT NULL,
@@ -101,7 +101,7 @@ export class Factors {
   }
   link(id:string,identity:Identity) {
     const {provider,clientId,issuer,subject}=identity
-    if (!this.db.prepare('INSERT OR IGNORE INTO identities VALUES(?,?,?,?,?)').run(id,provider,clientId,issuer,subject).changes)
+    if (!insertUnique(this.db,'INSERT INTO identities VALUES(?,?,?,?,?)',id,provider,clientId,issuer,subject))
       throw new AppError('That identity or provider is already connected.',409)
   }
   unlink(id:string,provider:Provider) {

@@ -1,7 +1,8 @@
-import { DatabaseSync } from 'node:sqlite'
+import { openDatabase, connect, disconnect } from './database.ts'
 import { Accounts } from './accounts.ts'
 
-const db = new DatabaseSync((process.env.DATA_DIR || 'data') + '/system.sqlite')
+await connect()
+const db = openDatabase((process.env.DATA_DIR || 'data') + '/system.sqlite','system')
 try {
   const accounts = new Accounts(db)
   const username = process.argv[3] || 'sysadmin'
@@ -14,4 +15,4 @@ try {
 } catch (error) {
   console.error((error as Error).message)
   process.exitCode=1
-} finally {db.close()}
+} finally {db.close(); await disconnect()}

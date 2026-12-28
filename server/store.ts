@@ -1,4 +1,5 @@
-import { DatabaseSync } from 'node:sqlite'
+import { GoalCache } from './cache.ts'
+import { type Database, openDatabase, schema, upsert } from './database.ts'
 import { randomUUID, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { colors, icons, type Category, type Goal, type Step, type Workspace } from '../shared.ts'
@@ -35,10 +36,10 @@ export const changes = goalInput.partial().extend({
 function newToken() { return randomBytes(32).toString('hex') }
 
 export class Store {
-  db: DatabaseSync
-  constructor(path: string, seed: boolean) {
-    this.db = new DatabaseSync(path)
-    this.db.exec(`
+  db: Database
+  constructor(path: string, seed: boolean, slug='main') {
+    this.db = openDatabase(path,slug)
+    schema(this.db, 'store', `
       PRAGMA journal_mode=WAL;
       PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS goals(id TEXT PRIMARY KEY, data TEXT NOT NULL);
@@ -65,7 +66,7 @@ export class Store {
     return this.db.prepare('SELECT value FROM settings WHERE key=?').get(key)?.value as string | undefined
   }
   private set(key: string, value: string) {
-    this.db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run(key, value)
+    upsert(this.db,'settings',key,value)
   }
   token() { return this.setting('token')! }
   rotate() { this.set('token', newToken()) }
@@ -80,8 +81,14 @@ export class Store {
     this.set('categories', JSON.stringify(id ? list.map(c => c.id === id ? next : c) : [...list, next]))
     return next
   }
-  state(): Workspace {
-    const goals = this.db.prepare('SELECT data FROM goals').all().map(row => JSON.parse(String(row.data)))
+  private cache=new GoalCache()
+  async cachedState():Promise<Workspace> {
+    return this.state(await this.cache.read(()=>this.goals()))
+  }
+  private goals():Goal[] {
+    return this.db.prepare('SELECT data FROM goals').all().map(row => JSON.parse(String(row.data)))
+  }
+  state(goals=this.goals()): Workspace {
     return { today: this.today(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone, goals, categories: this.categories() }
   }
   get(id: string): Goal {
@@ -90,16 +97,18 @@ export class Store {
     return JSON.parse(String(row.data))
   }
   private save(g: Goal) {
-    this.db.prepare('INSERT INTO goals VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(g.id, JSON.stringify(g))
+    upsert(this.db,'goals',g.id,JSON.stringify(g))
+    this.cache.invalidate()
     return g
   }
   remove(id: string, version: number) {
     const goal = this.get(id)
     if (version !== goal.version) throw new AppError('Goal changed. Refresh and try again.', 409)
     this.db.prepare('DELETE FROM goals WHERE id=?').run(id)
+    this.cache.invalidate()
   }
   clearExamples() {
-    this.db.exec("DELETE FROM goals WHERE json_extract(data, '$.sample') = 1")
+    for(const goal of this.state().goals) if(goal.sample) this.remove(goal.id,goal.version)
   }
   write(data: unknown, id?: string) {
     const patch: z.infer<typeof changes> = id ? changes.parse(data) : goalInput.parse(data)

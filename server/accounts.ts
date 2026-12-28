@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
-import type { DatabaseSync } from 'node:sqlite'
+import { type Database, schema, insertUnique } from './database.ts'
 import { z } from 'zod'
 import { Factors, Vault, type Identity } from './security.ts'
 import { passwordHint, type Provider, type Account, type Role, type User } from '../shared.ts'
@@ -43,17 +43,17 @@ const conflict = () => new AppError('Account changed. Please try again.', 409)
 const temporary = () => ({ temporaryPassword: randomBytes(18).toString('base64url'), temporaryUntil: Date.now() + 86400000 })
 
 export class Accounts {
-  private db: DatabaseSync
+  private db: Database
   private sessions = new Map<string, Ticket>()
   private attempts = new Map<string, number[]>()
   private setupKey: string
 
   private factors: Factors
-  constructor(db: DatabaseSync, setupKey = '', vault = new Vault()) {
+  constructor(db: Database, setupKey = '', vault = new Vault()) {
     this.factors = new Factors(db,vault)
     this.db = db
     this.setupKey = setupKey
-    db.exec(`CREATE TABLE IF NOT EXISTS accounts(
+    schema(db, 'accounts', `CREATE TABLE IF NOT EXISTS accounts(
       id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
       role TEXT NOT NULL CHECK(role IN ('member','admin')), hash TEXT NOT NULL,
       disabled INTEGER NOT NULL DEFAULT 0, temporaryUntil INTEGER, revision INTEGER NOT NULL DEFAULT 1
@@ -63,7 +63,7 @@ export class Accounts {
     return this.db.prepare('SELECT * FROM accounts WHERE id=?').get(id) as Row | undefined
   }
   private byName(name: string) {
-    return this.db.prepare('SELECT * FROM accounts WHERE username=?').get(name) as Row | undefined
+    return this.db.prepare('SELECT * FROM accounts WHERE username=?').get(name.toLowerCase()) as Row | undefined
   }
   empty() { return !this.db.prepare('SELECT 1 FROM accounts LIMIT 1').get() }
   status(sid: string) {
@@ -246,9 +246,8 @@ export class Accounts {
     const temp = temporary()
     const hash = await derive(temp.temporaryPassword)
     this.authorize(sid,true)
-    const added = this.db.prepare(`INSERT INTO accounts(id,username,role,hash,temporaryUntil)
-      VALUES(?,?,?,?,?) ON CONFLICT(username) DO NOTHING`).run(randomUUID(),input.username,input.role,hash,temp.temporaryUntil)
-    if (!added.changes) throw new AppError('That username is already taken.',409)
+    const added = insertUnique(this.db, 'INSERT INTO accounts(id,username,role,hash,temporaryUntil) VALUES(?,?,?,?,?)',randomUUID(),input.username,input.role,hash,temp.temporaryUntil)
+    if (!added) throw new AppError('That username is already taken.',409)
     return { ...temp, username: input.username }
   }
   private other(sid: string, id: string) {

@@ -5,9 +5,9 @@ import { z } from 'zod'
 import { forecast, matches, searchGuide, type Goal } from '../shared.ts'
 import { changes, goalInput, Store, AppError } from './store.ts'
 
-function result(fn: () => unknown) {
+async function result(fn: () => unknown) {
   try {
-    return { content: [{ type: 'text' as const, text: JSON.stringify(fn()) }] }
+    return { content: [{ type: 'text' as const, text: JSON.stringify(await fn()) }] }
   } catch (error) {
     const text = error instanceof AppError || error instanceof z.ZodError ? error.message : 'Could not save goal'
     return { isError: true, content: [{ type: 'text' as const, text }] }
@@ -21,8 +21,8 @@ export async function mcp(store: Store, req: IncomingMessage, res: ServerRespons
   server.registerTool('list_goals', {
     description: 'List categories, goals and forecasts. All dates use the workspace time zone. ' + searchGuide,
     inputSchema: { query: z.string().max(500).optional() }, annotations: readOnly
-  }, ({ query = '' }) => result(() => {
-    const { today, zone, goals, categories } = store.state()
+  }, ({ query = '' }) => result(async () => {
+    const { today, zone, goals, categories } = await store.cachedState()
     return { today, zone, categories, goals: goals.filter(g => matches(g, query, categories, today))
       .map(g => {
         const { history, steps, notes, ...summary } = summarize(g)

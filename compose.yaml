@@ -1,11 +1,15 @@
 name: pacepine
 services:
   pacepine:
+    container_name: pacepine
     build: .
     restart: unless-stopped
     ports:
       - "${PACEPINE_BIND:-127.0.0.1}:${PACEPINE_PORT:-4180}:4180"
     environment:
+      PACEPINE_DATABASE_URL: ${PACEPINE_DATABASE_URL:-}
+      PACEPINE_MYSQL_PUBLIC_KEY: ${PACEPINE_MYSQL_PUBLIC_KEY:-}
+      PACEPINE_REDIS_URL: ${PACEPINE_REDIS_URL:-}
       PACEPINE_BIND: ${PACEPINE_BIND:-127.0.0.1}
       TZ: ${TZ:-UTC}
       SEED_DEMO: ${SEED_DEMO:-true}

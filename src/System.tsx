@@ -4,7 +4,7 @@ import { providers, type ProviderInfo, type User, type GroupSummary } from '../s
 import { api, Modal } from './ui.tsx'
 import { Avatar, Profile } from './Accounts.tsx'
 
-type Overview = {groups:GroupSummary[]; registration:boolean; providers:ProviderInfo[]}
+type Overview = {engine:string; redis:string; groups:GroupSummary[]; registration:boolean; providers:ProviderInfo[]}
 type Edit = ProviderInfo | GroupSummary | 'profile'
 
 export function SystemPage({brand,user}:{brand:ReactNode;user:User}) {
@@ -37,6 +37,7 @@ export function SystemPage({brand,user}:{brand:ReactNode;user:User}) {
     </div></header>
     <main className="adminWidth">
       <h1>System administration</h1>
+      <p>{data.engine} · Redis cache {data.redis}</p>
       <div className="sysStats">
         <section className="card"><Building2/>Workspaces<strong>{data.groups.length}</strong></section>
         <section className="card"><UsersRound/>Accounts<strong>{data.groups.reduce((s,g)=>s+g.members,0)}</strong></section>

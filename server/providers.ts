@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite'
+import { type Database, schema, upsert } from './database.ts'
 import { randomBytes } from 'node:crypto'
 import * as oidc from 'openid-client'
 import { z } from 'zod'
@@ -23,13 +23,13 @@ const issuer=(p:Provider,tenant:string)=>new URL({
 }[p])
 
 export class SignInProviders {
-  private db:DatabaseSync
+  private db:Database
   private vault:Vault
   private pending=new Map<string,Flow>()
-  constructor(db:DatabaseSync,vault:Vault) {
+  constructor(db:Database,vault:Vault) {
     this.db=db
     this.vault=vault
-    db.exec('CREATE TABLE IF NOT EXISTS providers(provider TEXT PRIMARY KEY, data TEXT NOT NULL)')
+    schema(db, 'providers', 'CREATE TABLE IF NOT EXISTS providers(provider TEXT PRIMARY KEY, data TEXT NOT NULL)')
   }
   private raw(p:Provider) {
     return String(this.db.prepare('SELECT data FROM providers WHERE provider=?').get(p)?.data || '')
@@ -51,7 +51,7 @@ export class SignInProviders {
     const prev=this.get(p)
     const secret=input.method==='none'?'':input.secret?this.vault.seal(input.secret):prev.clientId===input.clientId?prev.secret:''
     if (input.enabled && !secret && input.method!=='none') throw new AppError('Enter the client secret to enable this provider.')
-    this.db.prepare('INSERT OR REPLACE INTO providers VALUES(?,?)').run(p,JSON.stringify({...input,provider:p,secret}))
+    upsert(this.db,'providers',p,JSON.stringify({...input,provider:p,secret}))
   }
   async begin(provider:Provider,origin:string,slug:string,linkSid?:string) {
     for (const [key,flow] of this.pending) if (flow.expires<=Date.now()) this.pending.delete(key)
