@@ -65,7 +65,7 @@ The original workspace is available at [the home page](http://127.0.0.1:4180/) a
 - Open **Manage accounts → Add account** to choose a username and role. Usernames are case-insensitive and use 3–32 letters, digits, dots, underscores or hyphens. Start with a letter or digit.
 - Share the generated temporary password privately. It is displayed once, expires in 24 hours, and must be replaced with a personal password of at least 8 characters with an uppercase letter, a lowercase letter, a number and a symbol before workspace access. Existing passwords remain valid until changed. Select the account and use **Reset password** to issue a replacement.
 - Select an account to change its role or disable it. These operations revoke its browser sessions and leave goals intact. An enabled account can sign in again.
-- Open your initials in the header to change your password or sign out. Passwords use salted scrypt hashes. Browser sessions expire after seven days or a server restart. Changing a password signs out other devices.
+- Open your initials in the header to change your password or sign out. Passwords use salted scrypt hashes. Select **Remember me** on a private device to stay signed in for 30 days across browser and server restarts. Sign out to revoke that device. Unchecked sessions use a browser session cookie and expire after seven days or a server restart. Changing a password signs out other devices.
 
 ## System administration
 

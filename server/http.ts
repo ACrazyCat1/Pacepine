@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { Platform, cookieName, groupPath } from './platform.ts'
 import { providerId } from './providers.ts'
-import { equal } from './accounts.ts'
+import { equal, rememberSeconds } from './accounts.ts'
 import { ZodError } from 'zod'
 import { mcp } from './mcp.ts'
 import { AppError, type Store } from './store.ts'
@@ -53,8 +53,8 @@ export function makeServer(store: Store, setupKey = '', appOrigin = '') {
         const value=req.headers.cookie?.split(';').map(x=>x.trim()).find(x=>x.startsWith(key+'='))?.slice(key.length+1)
         return value && /^[a-f0-9]{64}$/.test(value) ? value : ''
       }
-      const sessionCookie=(slug:string,value:string)=>cookieName(slug)+'='+value+
-        '; HttpOnly; Path=/; SameSite=Strict; Max-Age='+(value?'604800':'0')+secure
+      const sessionCookie=(slug:string,value:string,remember=false)=>cookieName(slug)+'='+value+
+        '; HttpOnly; Path=/; SameSite=Strict'+(!value?'; Max-Age=0':remember?'; Max-Age='+rememberSeconds:'')+secure
       if (path === '/health') return json(res, { ok: true })
       const endpoint=path.match(/^\/mcp(?:\/([a-z0-9-]+))?$/)
       if (endpoint) {
@@ -90,7 +90,8 @@ export function makeServer(store: Store, setupKey = '', appOrigin = '') {
             auth.link(flow.linkSid,identity)
             result='linked'
           } else {
-            cookies.push(sessionCookie(flow.slug,auth.federatedLogin(identity)))
+            const next=auth.federatedLogin(identity,flow.remember)
+            cookies.push(sessionCookie(flow.slug,next,auth.remembered(next)))
             result='signed-in'
           }
         } catch (err) {
@@ -118,7 +119,7 @@ export function makeServer(store: Store, setupKey = '', appOrigin = '') {
         }
         const cookie = (value: string) => {
           accounts.logout(sid)
-          res.setHeader('Set-Cookie',sessionCookie(slug,value))
+          res.setHeader('Set-Cookie',sessionCookie(slug,value,accounts.remembered(value)))
         }
         if (method==='POST' && (route==='/api/login' || (route==='/api/setup' && slug==='main'))) {
           const next=route==='/api/setup'?await accounts.setup(data):await accounts.login(data,req.socket.remoteAddress??'local')
@@ -138,7 +139,7 @@ export function makeServer(store: Store, setupKey = '', appOrigin = '') {
           const provider=providerId.parse(data?.provider)
           const link=data?.link===true
           if (link) await accounts.confirm(sid,data)
-          const start=await platform.providers.begin(provider,base,slug,link?sid:undefined)
+          const start=await platform.providers.begin(provider,base,slug,link?sid:undefined,data?.remember===true)
           res.setHeader('Set-Cookie','pp_oidc='+start.browser+'; HttpOnly; Path=/; SameSite=Lax; Max-Age=300'+secure)
           return json(res,{url:start.url})
         }

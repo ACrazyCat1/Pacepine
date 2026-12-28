@@ -241,6 +241,8 @@ dialog::backdrop, .scrim {background:#0d1d2e61; backdrop-filter:blur(2.5px)}
 .form {display:flex; flex-direction:column; gap:18px}
 .form h3:not(:first-child) {margin-top:6px}
 .form .link {align-self:flex-start}
+.authForm .rememberDevice {flex-direction:row;align-items:center;gap:9px;cursor:pointer}
+.authForm .rememberDevice input {width:17px;height:17px;flex:none;accent-color:var(--action);cursor:pointer}
 label {display:flex; flex-direction:column; gap:7px; font-size:13px; font-weight:560; color:var(--body); min-width:0}
 input, select, textarea {
   font-size:14px; font-weight:430; border-radius:8px; width:100%; height:40px; color:var(--text);

@@ -14,7 +14,7 @@ const options=z.strictObject({
 })
 type Stored = Omit<ProviderInfo,'hasSecret'> & { secret:string }
 type Flow = {
-  provider:Provider; config:oidc.Configuration; slug:string; linkSid?:string; revision:string
+  provider:Provider; config:oidc.Configuration; slug:string; remember:boolean; linkSid?:string; revision:string
   state:string; nonce:string; verifier:string; expires:number; redirect:string
 }
 const issuer=(p:Provider,tenant:string)=>new URL({
@@ -53,7 +53,7 @@ export class SignInProviders {
     if (input.enabled && !secret && input.method!=='none') throw new AppError('Enter the client secret to enable this provider.')
     upsert(this.db,'providers',p,JSON.stringify({...input,provider:p,secret}))
   }
-  async begin(provider:Provider,origin:string,slug:string,linkSid?:string) {
+  async begin(provider:Provider,origin:string,slug:string,linkSid?:string,remember=false) {
     for (const [key,flow] of this.pending) if (flow.expires<=Date.now()) this.pending.delete(key)
     if (this.pending.size>=500) throw new AppError('Please try again later.',429)
     const revision=this.raw(provider)
@@ -71,7 +71,7 @@ export class SignInProviders {
       code_challenge:await oidc.calculatePKCECodeChallenge(verifier),code_challenge_method:'S256'
     })
     const browser=randomBytes(32).toString('hex')
-    this.pending.set(browser,{config,provider,slug,linkSid,state,nonce,verifier,redirect,revision,expires:Date.now()+300000})
+    this.pending.set(browser,{config,provider,slug,linkSid,remember,state,nonce,verifier,redirect,revision,expires:Date.now()+300000})
     return {browser,url:url.href}
   }
   take(browser:string,url:URL) {

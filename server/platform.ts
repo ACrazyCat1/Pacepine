@@ -109,7 +109,7 @@ export class Platform {
     const changes=z.strictObject({name:name.optional(),disabled:z.boolean().optional()}).parse(data)
     const disabled=changes.disabled ?? group.disabled
     this.db.prepare('UPDATE workspaces SET name=?,disabled=? WHERE slug=?').run(changes.name??group.name,Number(disabled),slug)
-    if (disabled) this.spaces.get(slug)?.accounts.revokeSessions()
+    if (disabled) this.space(slug,true).accounts.revokeSessions()
   }
   close() {
     for (const [slug,{store}] of this.spaces) if (slug!=='main') store.db.close()

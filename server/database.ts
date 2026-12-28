@@ -50,7 +50,7 @@ export function disconnect() {
   return current?.terminate()
 }
 
-const tables=/\b(accounts|authenticators|identities|goals|settings|providers|workspaces|config)\b/g
+const tables=/\b(remembered|accounts|authenticators|identities|goals|settings|providers|workspaces|config)\b/g
 export class External {
   private path:string
   private prefix:string
@@ -84,7 +84,9 @@ const schemas={
   accounts: `CREATE TABLE IF NOT EXISTS accounts(
       id VARCHAR(36) PRIMARY KEY, username VARCHAR(32) NOT NULL UNIQUE,
       role VARCHAR(10) NOT NULL, hash TEXT NOT NULL, disabled INTEGER NOT NULL DEFAULT 0,
-      temporaryUntil BIGINT, revision INTEGER NOT NULL DEFAULT 1)`,
+      temporaryUntil BIGINT, revision INTEGER NOT NULL DEFAULT 1);
+      CREATE TABLE IF NOT EXISTS remembered(
+        digest VARCHAR(64) PRIMARY KEY, id VARCHAR(36) NOT NULL, revision INTEGER NOT NULL, expires BIGINT NOT NULL)`,
   security: `CREATE TABLE IF NOT EXISTS authenticators(userId VARCHAR(36) PRIMARY KEY, secret TEXT NOT NULL,
       counter BIGINT NOT NULL, recovery TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS identities(userId VARCHAR(36) NOT NULL, provider VARCHAR(16) NOT NULL,

@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
 import { type Database, schema, insertUnique } from './database.ts'
 import { z } from 'zod'
 import { Factors, Vault, type Identity } from './security.ts'
@@ -14,12 +14,14 @@ const submittedCode = z.object({code:z.string().trim().min(1).max(64)})
 const role = z.enum(['member','admin'])
 const create = z.strictObject({ username, role })
 const login = z.strictObject({ username: z.string().trim().toLowerCase().max(64),
-  password: z.string().max(256), nextPassword: password.optional() })
+  password: z.string().max(256), nextPassword: password.optional(), remember:z.boolean().optional() })
 const credentials = z.strictObject({ username, password, setupKey: z.string().max(1024).optional() })
 const changePassword = z.strictObject({ password: z.string().max(256), nextPassword: password })
 const update = z.union([z.strictObject({ role }), z.strictObject({ disabled: z.boolean() })])
 type Row = User & { hash: string; disabled: number; temporaryUntil: number | null; revision: number }
-type Ticket = { id: string; revision: number; expires: number; pending:boolean }
+export const rememberSeconds=30*24*60*60
+const digest=(sid:string)=>createHash('sha256').update(sid).digest('hex')
+type Ticket = { remember:boolean; id: string; revision: number; expires: number; pending:boolean }
 
 export function equal(a: string, b: string) {
   const x = Buffer.from(a), y = Buffer.from(b)
@@ -59,7 +61,9 @@ export class Accounts {
       id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
       role TEXT NOT NULL CHECK(role IN ('member','admin')), hash TEXT NOT NULL,
       disabled INTEGER NOT NULL DEFAULT 0, temporaryUntil INTEGER, revision INTEGER NOT NULL DEFAULT 1
-    )`)
+    );
+    CREATE TABLE IF NOT EXISTS remembered(
+      digest TEXT PRIMARY KEY, id TEXT NOT NULL, revision INTEGER NOT NULL, expires INTEGER NOT NULL)`)
   }
   private byId(id: string) {
     return this.db.prepare('SELECT * FROM accounts WHERE id=?').get(id) as Row | undefined
@@ -73,11 +77,11 @@ export class Accounts {
     return { user: this.current(sid), setup, needsKey: setup && !!this.setupKey }
   }
   current(sid: string): User | null {
-    const ticket = this.sessions.get(sid)
+    const ticket = this.findTicket(sid)
     if (!ticket || ticket.pending) return null
     const row = this.byId(ticket.id)
     if (!row || row.disabled || row.temporaryUntil || row.revision !== ticket.revision || ticket.expires <= Date.now()) {
-      this.sessions.delete(sid)
+      this.logout(sid)
       return null
     }
     return publicUser(row)
@@ -88,12 +92,37 @@ export class Accounts {
     if (admin) requireAdmin(user)
     return user
   }
-  logout(sid: string) { this.sessions.delete(sid) }
-  private ticket(row: Row, verified = false) {
+  private findTicket(sid:string):Ticket|undefined {
+    if (!sid) return
+    const local=this.sessions.get(sid)
+    if (local) return local
+    const saved=this.db.prepare('SELECT id,revision,expires FROM remembered WHERE digest=?').get(digest(sid))
+    if (saved) return {id:String(saved.id),revision:Number(saved.revision),expires:Number(saved.expires),pending:false,remember:true}
+  }
+  remembered(sid:string) {
+    const ticket=this.findTicket(sid)
+    return !!ticket?.remember && !ticket.pending
+  }
+  logout(sid: string) {
+    if (sid && !this.sessions.delete(sid)) this.db.prepare('DELETE FROM remembered WHERE digest=?').run(digest(sid))
+  }
+  private keepCurrent(sid:string,revision:number) {
+    const local=this.sessions.get(sid)
+    if (local) local.revision=revision
+    else this.db.prepare('UPDATE remembered SET revision=? WHERE digest=?').run(revision,digest(sid))
+  }
+  private ticket(row: Row, verified = false, remember=false) {
     const pending = !verified && this.factors.enabled(row.id)
     const sid = randomBytes(32).toString('hex')
     for (const [key, t] of this.sessions) if (t.expires <= Date.now()) this.sessions.delete(key)
-    this.sessions.set(sid, {id:row.id, revision:row.revision, pending, expires: Date.now() + (pending ? 300000 : 604800000)})
+    if (remember && !pending) {
+      const now=Date.now()
+      this.db.prepare('DELETE FROM remembered WHERE expires<=? OR (id=? AND revision<>?)').run(now,row.id,row.revision)
+      this.db.prepare('INSERT INTO remembered(digest,id,revision,expires) VALUES(?,?,?,?)')
+        .run(digest(sid),row.id,row.revision,now+rememberSeconds*1000)
+    } else {
+      this.sessions.set(sid, {id:row.id, revision:row.revision, pending, remember, expires: Date.now() + (pending ? 300000 : 604800000)})
+    }
     return sid
   }
 
@@ -117,13 +146,13 @@ export class Accounts {
     this.limit('verify:'+row.id,10)
     this.factors.check(row.id,submittedCode.parse(data).code)
     this.sessions.delete(sid)
-    return this.ticket(row,true)
+    return this.ticket(row,true,t.remember)
   }
   security(sid:string) { return this.factors.info(this.authorize(sid).id) }
   private refresh(sid:string) {
     const {id}=this.authorize(sid)
     this.db.prepare('UPDATE accounts SET revision=revision+1 WHERE id=?').run(id)
-    this.sessions.get(sid)!.revision=this.byId(id)!.revision
+    this.keepCurrent(sid,this.byId(id)!.revision)
   }
   async confirm(sid:string,data:unknown) {
     const row=this.byId(this.authorize(sid).id)!
@@ -164,11 +193,11 @@ export class Accounts {
     this.factors.unlink(id,provider)
     this.refresh(sid)
   }
-  federatedLogin(identity:Identity) {
+  federatedLogin(identity:Identity,remember=false) {
     const id=this.factors.resolve(identity)
     const row=id && this.byId(id)
     if (!row || row.disabled || row.temporaryUntil) throw new AppError('Sign in with your password first and connect this provider in My account.',403)
-    return this.ticket(row)
+    return this.ticket(row,false,remember)
   }
   async provision(name:string) {
     if (!this.empty()) throw new AppError('System administrator already exists.')
@@ -180,7 +209,7 @@ export class Accounts {
     if (!added.changes) throw conflict()
     return temp
   }
-  revokeSessions() { this.sessions.clear() }
+  revokeSessions() { this.sessions.clear(); this.db.exec('DELETE FROM remembered') }
   async setup(data: unknown) {
     if (!this.empty()) throw new AppError('Setup is complete. Sign in instead.', 409)
     this.limit('setup', 10)
@@ -213,9 +242,9 @@ export class Accounts {
     if (row.temporaryUntil) {
       if (!input.nextPassword) return null
       if (input.password === input.nextPassword) throw new AppError('Choose a new password.')
-      return this.replacePassword(row, input.nextPassword)
+      return this.replacePassword(row, input.nextPassword, undefined, input.remember)
     }
-    return this.ticket(row)
+    return this.ticket(row,false,input.remember)
   }
   async changeUsername(sid:string,data:unknown) {
     const user=this.authorize(sid,true)
@@ -228,7 +257,7 @@ export class Accounts {
     const updated=this.db.prepare('UPDATE accounts SET username=?, revision=revision+1 WHERE id=? AND revision=?')
       .run(input.username,user.id,row.revision)
     if(!updated.changes) throw conflict()
-    this.sessions.get(sid)!.revision=row.revision+1
+    this.keepCurrent(sid,row.revision+1)
     return input.username
   }
   async changePassword(sid: string, data: unknown) {
@@ -238,16 +267,16 @@ export class Accounts {
     if (!equal(await derive(input.password, row.hash.split(':')[0]), row.hash))
       throw new AppError('Current password is incorrect.', 403)
     if (input.password === input.nextPassword) throw new AppError('Choose a different password.')
-    return this.replacePassword(row, input.nextPassword, sid)
+    return this.replacePassword(row, input.nextPassword, sid, this.remembered(sid))
   }
-  private async replacePassword(row: Row, next: string, sid?: string) {
+  private async replacePassword(row: Row, next: string, sid?: string, remember=false) {
     const hash = await derive(next)
     if (sid) this.authorize(sid)
     const written = this.db.prepare(`UPDATE accounts SET hash=?, temporaryUntil=NULL, revision=revision+1
       WHERE id=? AND revision=? AND disabled=0 AND (temporaryUntil IS NULL OR temporaryUntil>?)`)
       .run(hash, row.id, row.revision, Date.now())
     if (!written.changes) throw conflict()
-    return this.ticket(this.byId(row.id)!, !!sid)
+    return this.ticket(this.byId(row.id)!, !!sid, remember)
   }
   private manager(actor:Manager) {
     if(typeof actor==='string') return this.authorize(actor,true)

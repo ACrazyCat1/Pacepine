@@ -81,6 +81,7 @@ export function AuthGate({ children, brand }: { children: (user:User)=>ReactNode
   return <SignIn brand={brand}>{children}</SignIn>
 }
 function SignIn({children,brand}:{children:(user:User)=>ReactNode;brand:ReactNode}) {
+  const [remember,setRemember]=useState(false)
   const [session, set] = useState<Session>()
   const [temporary, pending] = useState<Record<string,string>>()
   const [error, fail] = useState('')
@@ -108,7 +109,7 @@ function SignIn({children,brand}:{children:(user:User)=>ReactNode;brand:ReactNod
       const data = fields(e.currentTarget)
       const result = challenge ? await api('verify','POST',data) : setup
         ? await api('setup', 'POST', { username: data.username, password: data.nextPassword, setupKey:data.setupKey })
-        : await api('login', 'POST', { ...temporary, ...data })
+        : await api('login', 'POST', { ...temporary, ...data, remember })
       if (result.mustChange) pending(data)
       else { pending(undefined); await load() }
     } catch (err) {
@@ -132,6 +133,10 @@ function SignIn({children,brand}:{children:(user:User)=>ReactNode;brand:ReactNod
           {setup && session.needsKey && <Password label="Workspace setup key" name="setupKey"/>}
           {setup || temporary ? <NewPassword/> : <Password label="Password" name="password"/>}
         </>}
+        {!setup && !temporary && !challenge && <label className="rememberDevice">
+          <input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/>
+          Remember me on this device for 30 days
+        </label>}
         <button className="primary" disabled={busy}>{setup && <ShieldCheck size={18}/>}{challenge?'Verify code':setup ? 'Create admin account' :
           temporary ? 'Set password and sign in' : 'Sign in'}</button>
         {temporary || challenge ? <button type="button" className="link" onClick={async () => {
@@ -139,7 +144,7 @@ function SignIn({children,brand}:{children:(user:User)=>ReactNode;brand:ReactNod
           pending(undefined); fail('')
         }}><ArrowLeft size={15}/>Back to sign in</button> : <>
           {!setup && session.providers.map(provider=><button className="secondary" type="button" key={provider} disabled={busy}
-            onClick={async()=>{wait(true);try{location.assign((await api('sso/start','POST',{provider})).url)}
+            onClick={async()=>{wait(true);try{location.assign((await api('sso/start','POST',{provider,remember})).url)}
               catch(err){fail((err as Error).message);wait(false)}}}>Continue with {providers[provider]}</button>)}
           <div className="authLinks">
             <a href="/login">{system?'Workspace login':'Find workspace'}</a>
