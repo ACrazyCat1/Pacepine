@@ -513,6 +513,7 @@ main.adminWidth {padding-block:38px 60px}
 
 /* Milestone groups */
 .miniBox {border:1px solid var(--border); border-radius:12px; overflow:hidden}
+.miniBox.groupTarget {border-color:var(--accent);outline:2px solid var(--accent);outline-offset:1px}
 .miniHead,.miniRow,.miniMove {display:flex; align-items:center; gap:7px; padding:5px 7px; min-width:0}
 .miniHead {background:var(--sub); font-size:13px}
 .miniHead small {margin-left:auto; white-space:nowrap; font-variant-numeric:tabular-nums}
@@ -523,8 +524,8 @@ main.adminWidth {padding-block:38px 60px}
 .miniTitle,.miniText {overflow-wrap:anywhere;text-align:left;line-height:1.45;font-size:14px}
 .miniTitle {justify-content:flex-start;font-weight:600;padding:6px 0}
 .miniText small {display:block;font-size:11px}
-.miniRow .grip {touch-action:none;cursor:grab}
-.miniRow .grip:active {cursor:grabbing}
+.stepForm .grip {touch-action:none;cursor:grab}
+.stepForm .grip:active {cursor:grabbing}
 .stepForm .iconBtn {width:26px; height:32px}
 .miniMove {padding:4px 12px 10px;background:var(--sub)}
 .miniDrop.targeted {box-shadow:inset 0 0 0 2px var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--surface));border-radius:8px}

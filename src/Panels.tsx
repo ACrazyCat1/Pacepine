@@ -64,7 +64,7 @@ function Editor({ state, initialCategory, goal, act, busy, close }: Props & { go
       <label>Target<input type="number" name="target" min="0.000001" max="1000000000000" step="any" defaultValue={goal?.target ?? 100} disabled={checklist} required/></label>
       <label>Unit<input name="unit" required disabled={checklist} maxLength={24} placeholder="e.g. km" value={unit} onChange={e => setUnit(e.target.value)}/></label>
     </div>
-    {checklist && <Milestones steps={steps} groups={groups} change={setSteps} editGroups={setGroups} zone={state.zone}/>}
+    {checklist && <Milestones steps={steps} groups={groups} change={setSteps} editGroups={setGroups} reorder={setGroups} zone={state.zone}/>}
     <label>Notes<textarea name="notes" rows={3} defaultValue={goal?.notes} placeholder="Add details or a plan…" maxLength={6000}/></label>
     {goal?.sample && <small>This is a sample goal. Clearing samples will also remove its edits.</small>}
     <div className="actions"><button type="button" className="secondary" onClick={close}>Cancel</button>
@@ -105,7 +105,7 @@ function Detail({ goal: g, open, state, act, busy }: Props & { goal: Goal }) {
       <small>{number(g.progress)} of {units(g.target, g.unit)}</small>
     </div>
     {g.steps.length ? <Milestones steps={draftSteps(g)} groups={g.miniGoals ?? []} zone={state.zone}
-      busy={busy} change={steps=>update({steps:serializeSteps(steps)})}
+      busy={busy} reorder={miniGoals=>update({miniGoals})} change={steps=>update({steps:serializeSteps(steps)})}
       toggle={step=>update({stepId:step.id,stepDone:!step.done})}/> : !g.completedAt && <form className="update" onSubmit={e => {
       e.preventDefault()
       update({ progress: Number(new FormData(e.currentTarget).get('value')) })

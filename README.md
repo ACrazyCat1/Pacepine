@@ -113,7 +113,7 @@ docker compose exec pacepine node server/recover.ts your-username
 ## Track goals
 
 - Create a **measured goal** with a starting total, target and unit, or a **milestone goal** with equally weighted steps. Select the goal name or its progress bar for updates, forecast, history, and editing.
-- In **Milestones**, choose **Add mini-goal** to group related steps. Drag a handle onto a row to reorder, or onto a group heading to append. Tap the handle for keyboard-friendly move buttons and a group selector. Changes in the detail view save immediately. Removing a group keeps its steps under Ungrouped. A group is checked when all its steps are done.
+- In **Milestones**, choose **Add mini-goal** to group related steps. Drag a handle onto a row to reorder, or onto a group heading to append. Drag a mini-goal header handle onto another group to move the whole section with its milestones. Tap the handle for keyboard-friendly move buttons and a group selector. Changes in the detail view save immediately. Removing a group keeps its steps under Ungrouped. A group is checked when all its steps are done.
 - The checkbox completes the entire goal and timestamps it. Reaching the numeric target or finishing all milestones also completes it. Reopening retains activity history.
 - **Upcoming** covers today through 14 days from today. An unfinished goal becomes overdue at the next local midnight after its deadline. The bell lists overdue goals and deadlines within seven days.
 - **Overall progress** averages all goal percentages. The change in percentage points compares the current set of goals with their progress seven days ago, using zero for missing history.

@@ -139,8 +139,8 @@ try {
   const plan=()=>db.state().goals.find(g=>g.title==='Plan event')!
   const checkedAt=plan().steps.find(s=>s.text==='Invite guests')!.completedAt
   await button('Collapse Planning').click()
-  async function dragMilestone(target:string,offset:number) {
-    const handle=button('Move Invite guests')
+  async function dragMilestone(target:string,offset:number,label='Move Invite guests') {
+    const handle=button(label)
     await handle.scrollIntoViewIfNeeded()
     const from=await handle.boundingBox()
     const to=await page.locator(target).boundingBox()
@@ -163,6 +163,24 @@ try {
   assert.equal(await parent.getAttribute('aria-checked'),'mixed')
   await fit()
   await shot('phone-detail')
+  await button('Edit').click()
+  await button('Add mini-goal').click()
+  await page.getByLabel('Mini-goal name').last().fill('Launch')
+  await button('Collapse Planning').click()
+  await button('Collapse Launch').click()
+  await dragMilestone('.miniBox:has([aria-label="Expand Planning"]) .miniHead',15,'Move mini-goal Launch')
+  await page.locator('.miniBox').first().getByLabel('Expand Launch').waitFor()
+  await button('Save changes').click()
+  await page.getByText('Plan event',{exact:true}).click()
+  assert.deepEqual(plan().miniGoals?.map(g=>g.title),['Launch','Planning'])
+  const originalSteps=plan().steps
+  await button('Collapse Planning').click()
+  await dragMilestone('.miniBox:has([aria-label="Collapse Launch"]) .miniHead',15,'Move mini-goal Planning')
+  await page.locator('.miniBox').first().getByLabel('Expand Planning').waitFor()
+  assert.deepEqual(plan().miniGoals?.map(g=>g.title),['Planning','Launch'])
+  assert.deepEqual(plan().steps,originalSteps)
+  await button('Expand Planning').click()
+  assert.equal(await page.locator('.miniBox').first().locator('.miniRow').count(),2)
   await button('Edit').click()
   await field('title').fill('Plan workshop')
   await button('Save changes').click()
