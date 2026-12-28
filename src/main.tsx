@@ -4,7 +4,7 @@ import {
   Bell, CalendarDays, CalendarClock, Check, CircleCheck, ClockAlert, LayoutDashboard,
   Menu, Monitor, Moon, Pencil, Plug, Plus, Search, Settings, SlidersHorizontal, Sun, Target, UsersRound, X
 } from 'lucide-react'
-import { forecast, inView, matches, type Goal, type Workspace } from '../shared.ts'
+import { compareDeadline, forecast, inView, matches, type Goal, type Workspace } from '../shared.ts'
 import { api, system, formatDate, Popover, type Panel, type State, type Action } from './ui.tsx'
 import { Goals, Summary } from './Dashboard.tsx'
 import { AuthGate, Avatar, roleName } from './Accounts.tsx'
@@ -133,7 +133,7 @@ function App() {
   const title = query.trim() ? 'Search results' : views.find(v => v.id === view)?.name || categories.find(c => c.id === view)?.name
   const overview = !query.trim() && view === 'overview'
   const category = !query.trim() && categories.find(c => c.id === view)
-  const alerts = goals.filter(g => !g.completedAt && g.due && forecast(g, today).left! <= 7).sort((a,b) => a.due!.localeCompare(b.due!))
+  const alerts = goals.filter(g => !g.completedAt && g.due && forecast(g, today).left! <= 7).sort(compareDeadline)
   return <>
     {sidebar && <button className="scrim" aria-label="Hide sidebar" onClick={() => setSidebar(false)}/>}
     <aside className={sidebar ? 'shown' : ''}>
@@ -177,7 +177,7 @@ function App() {
         <Popover label="Deadline reminders" className="alerts" trigger={<><Bell size={20}/>{!!alerts.length && <i/>}</>}>
           {close => <><h3>Overdue & due within 7 days</h3>{!alerts.length && <p>You're all caught up.</p>}
             {alerts.map(g => <button key={g.id} onClick={() => { close(); open({ kind:'detail', goal:g }) }}>
-              {g.title}<small className={g.due! < today ? 'late' : ''}>{formatDate(g.due!)}</small>
+              {g.title}<small className={forecast(g,today).pace === 'Overdue' ? 'late' : ''}>{formatDate(g.due!)} {g.dueTime}</small>
             </button>)}</>}
         </Popover>
         <button className="profileBtn" aria-label="My account" title={user.username + ' · ' + roleName(user)}

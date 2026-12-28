@@ -34,11 +34,11 @@ export async function mcp(store: Store, req: IncomingMessage, res: ServerRespons
     inputSchema: { id: z.uuid() }, annotations: readOnly
   }, ({ id }) => result(() => summarize(store.get(id))))
   server.registerTool('create_goal', {
-    description: 'Plan a goal. Use a title and optional notes, categoryId from list_goals, started and due (YYYY-MM-DD). Supply steps as [{text}] for a checklist OR progress, target and unit for a measured goal (default 0/100 %).',
+    description: 'Plan a goal. Use a title and optional notes, categoryId from list_goals, started and due (YYYY-MM-DD), optional dueTime (HH:mm in workspace time). Supply steps as [{text}] for a checklist OR progress, target and unit for a measured goal (default 0/100 %).',
     inputSchema: goalInput.shape
   }, data => result(() => summarize(store.write(data))))
   server.registerTool('update_goal', {
-    description: 'Patch a goal. Include the latest version to prevent overwriting edits. Set progress as an absolute value, completed to check or reopen, stepId and stepDone to check a milestone, or due to null to remove a deadline. Replacing steps requires the full list with existing IDs for steps to keep.',
+    description: 'Patch a goal. Include the latest version to prevent overwriting edits. Set progress as an absolute value, completed to check or reopen, stepId and stepDone to check a milestone, dueTime to null to clear the time, or due to null to remove a deadline. Replacing steps requires the full list with existing IDs for steps to keep.',
     inputSchema: { id: z.uuid(), ...changes.shape }
   }, ({ id, ...data }) => result(() => summarize(store.write(data, id))))
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })

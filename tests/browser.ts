@@ -75,6 +75,7 @@ try {
   await field('unit').fill('sessions')
   await field('progress').fill('3')
   await field('due').fill(db.today())
+  await field('dueTime').fill('16:30')
   await shot('create')
   await button('Create goal').click()
   await page.getByText('Practice scales',{exact:true}).click()
@@ -87,6 +88,7 @@ try {
   await checkbox.click()
   await checkbox.waitFor({state:'detached'})
   const goal = () => db.state().goals.find(g=>g.title==='Practice scales')!
+  assert.equal(goal().dueTime,"16:30")
   assert.ok(goal().completedAt)
   await page.locator('nav').getByText('Completed').click()
   await page.locator('.row').filter({hasText:'Practice scales'}).getByText(/AM|PM/).waitFor()

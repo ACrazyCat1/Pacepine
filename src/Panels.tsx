@@ -18,6 +18,8 @@ function IconPicker({ icon, setIcon, color }: { icon: string; setIcon: (i: strin
 function Editor({ state, initialCategory, goal, act, busy, close }: Props & { goal?: Goal }) {
   const [category, choose] = useState(goal ? catOf(goal, state) : initialCategory ?? state.categories[0])
   const [icon, setIcon] = useState(goal?.icon ?? category.icon)
+  const [time, setTime] = useState(goal?.dueTime ?? '')
+  const [due, setDue] = useState(goal?.due ?? '')
   const [showIcons, setShow] = useState(false)
   const [checklist, setChecklist] = useState(!!goal?.steps.length)
   const [steps, setSteps] = useState<{id?:string; text: string; done: boolean}[]>(
@@ -28,7 +30,7 @@ function Editor({ state, initialCategory, goal, act, busy, close }: Props & { go
     e.preventDefault()
     const data = new FormData(e.currentTarget)
     const fields = {
-      title: data.get('title'), notes: data.get('notes'), due: data.get('due') || null,
+      title: data.get('title'), notes: data.get('notes'), due: due || null, dueTime: data.get('dueTime') || null,
       started: data.get('started'), categoryId: category.id, icon, version: goal?.version,
       steps: checklist ? steps : [],
       ...(!checklist && { unit, progress: Number(data.get('progress')), target: Number(data.get('target')) })
@@ -47,8 +49,12 @@ function Editor({ state, initialCategory, goal, act, busy, close }: Props & { go
     {showIcons && <IconPicker color={category.color} icon={icon} setIcon={i => {setIcon(i); setShow(false)}}/>}
     <div className="fields">
       <label>Start date<input name="started" type="date" max={state.today} required defaultValue={goal?.started ?? state.today}/></label>
-      <label>Deadline<input name="due" type="date" defaultValue={goal?.due ?? ''}/></label>
+      <label>Deadline<input name="due" type="date" value={due} onChange={e => {setDue(e.target.value); if(!e.target.value) setTime('')}}/></label>
     </div>
+    <label>Goal time · {state.zone} (optional)
+      <input type="time" name="dueTime" value={time}
+        onChange={e=>{setTime(e.target.value); if(e.target.value && !due) setDue(state.today)}}/>
+    </label>
     <div className="switcher">
       {['Measured goal', 'Milestones'].map((name, i) => <button type="button" key={name} aria-pressed={!!i === checklist} onClick={() => setChecklist(!!i)}>{name}</button>)}
     </div>
@@ -98,7 +104,7 @@ function Detail({ goal: g, open, state, act, busy }: Props & { goal: Goal }) {
     <div className="detailGoal"><Tile goal={g} state={state}/><div><small>{catOf(g, state).name}</small><h2>{g.title}</h2></div></div>
     <div className="inline"><Badge goal={g} today={state.today}/>
       <span className={f.pace === 'Overdue' ? 'late' : ''}>
-        {g.due ? 'Due ' + formatDate(g.due) : 'No deadline'}{!g.completedAt && f.left !== null && f.left < 0 && ' · ' + -f.left + 'd overdue'}</span>
+        {g.due ? 'Due ' + formatDate(g.due) + (g.dueTime ? ' at ' + g.dueTime + ' ' + state.zone : '') : 'No deadline'}{!g.completedAt && f.left !== null && f.left < 0 && ' · ' + -f.left + 'd overdue'}</span>
     </div>
     {g.notes && <p className="notes">{g.notes}</p>}
     <div className={'detailProgress ' + catOf(g, state).color}>

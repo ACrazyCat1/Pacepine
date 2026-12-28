@@ -3,7 +3,7 @@ export type Step = { id: string; text: string; completedAt: string | null }
 export type Entry = { at: string; value: number; target: number; action: string }
 export type Goal = {
   id: string; title: string; notes: string; categoryId: string; icon: string
-  due: string | null; started: string; completedAt: string | null
+  due: string | null; dueTime?: string | null; dueAt?: number | null; started: string; completedAt: string | null
   progress: number; target: number; unit: string; steps: Step[]; history: Entry[]
   version: number; sample: boolean
 }
@@ -19,6 +19,14 @@ export function dateAfter(date: string, days: number) {
 }
 export const percent = (g: Pick<Goal, 'progress' | 'target'>) => g.progress === g.target ? 100 : Math.min(99, Math.round(g.progress / g.target * 100))
 
+export function compareDeadline(a:Goal,b:Goal) {
+  return (a.due ?? 'Z').localeCompare(b.due ?? 'Z') || (a.dueTime ?? '24:00').localeCompare(b.dueTime ?? '24:00')
+}
+
+function expired(g:Goal,left:number) {
+  return left < 0 || (left === 0 && g.dueAt != null && Date.now() >= g.dueAt)
+}
+
 export function forecast(g: Goal, today: string) {
   const elapsed = Math.max(1, daysBetween(g.started, today))
   const left = g.due ? daysBetween(today, g.due) : null
@@ -31,19 +39,19 @@ export function forecast(g: Goal, today: string) {
   let pace: Pace = 'Unrated'
   if (g.completedAt) pace = 'Completed'
   else if (left !== null) {
-    if (left < 0) pace = 'Overdue'
+    if (expired(g,left)) pace = 'Overdue'
     else if (daysNeeded !== null) pace = daysNeeded <= left ? 'On track' : 'At risk'
     else if (left === 0 || daysBetween(g.started, today) >= 2) pace = 'At risk'
   }
-  return { pace, rate, required, left, projected: g.completedAt ? null : projected, percent: percent(g) }
+  return { pace, rate, required:pace === 'Overdue' ? null : required, left, projected: g.completedAt ? null : projected, percent: percent(g) }
 }
 
 export function inView(g: Goal, view: string, today: string) {
   const left = g.due ? daysBetween(today, g.due) : null
   switch (view) {
     case 'overview': case 'active': return !g.completedAt
-    case 'overdue': return !g.completedAt && left != null && left < 0
-    case 'upcoming': return !g.completedAt && left != null && left >= 0 && left <= 14
+    case 'overdue': return !g.completedAt && left != null && expired(g,left)
+    case 'upcoming': return !g.completedAt && left != null && !expired(g,left) && left <= 14
     case 'completed': return !!g.completedAt
     case 'all': return true
     default: return g.categoryId === view

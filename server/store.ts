@@ -23,6 +23,7 @@ export const categoryInput = z.strictObject({
 export const goalInput = z.strictObject({
   title, categoryId: z.string().max(64).optional(), icon: z.enum(icons).optional(),
   notes: z.string().trim().max(6000).optional(), due: z.iso.date().nullable().optional(),
+  dueTime: z.iso.time({precision:-1}).nullable().optional(),
   started: z.iso.date().optional(), target: measure.min(0.000001).optional(),
   progress: measure.optional(), unit: z.string().trim().min(1).max(24).optional(),
   steps: z.array(step).max(100).optional()
@@ -120,6 +121,12 @@ export class Store {
     const now = new Date().toISOString()
     const started = patch.started ?? old?.started ?? this.today()
     if (started > this.today()) throw new AppError('Start date cannot be in the future.')
+    const due = patch.due !== undefined ? patch.due : old?.due ?? null
+    const dueTime = patch.dueTime !== undefined ? patch.dueTime : due ? old?.dueTime ?? null : null
+    if (dueTime && !due) throw new AppError('Choose a deadline date for the goal time.')
+    const deadline = dueTime ? new Date(due + 'T' + dueTime) : null
+    if (deadline && deadline.toTimeString().slice(0,5) !== dueTime)
+      throw new AppError('This time is skipped by a clock change. Choose another time.')
     const history = old?.history ?? []
     let steps: Step[] = old?.steps ?? []
     if (patch.steps) {
@@ -168,7 +175,7 @@ export class Store {
     return this.save({
       id: id ?? randomUUID(), title: patch.title ?? old!.title, notes: patch.notes ?? old?.notes ?? '',
       categoryId: category.id, icon: patch.icon ?? old?.icon ?? category.icon,
-      due: patch.due !== undefined ? patch.due : old?.due ?? null,
+      due, dueTime, dueAt: deadline?.getTime() ?? null,
       started, completedAt, steps, progress, target, unit, history,
       version: (old?.version ?? 0) + 1, sample: old?.sample ?? false
     })

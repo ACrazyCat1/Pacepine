@@ -1,6 +1,6 @@
 import { ArrowUpRight, ArrowDownRight, CalendarDays, Check, ChevronDown, CircleCheck, Ellipsis, Info, LayoutGrid, List, ListFilter, Pencil, Trash2, ArrowUpDown, Target } from 'lucide-react'
 import { useState } from 'react'
-import { dateAfter, forecast, percent, type Goal, type Pace } from '../shared.ts'
+import { compareDeadline, dateAfter, forecast, percent, type Goal, type Pace } from '../shared.ts'
 import { Badge, catOf, Checkbox, formatDate, formatTime, number, Popover, Tile, type Panel, type State } from './ui.tsx'
 import { Landscape } from './Landscape.tsx'
 
@@ -76,7 +76,7 @@ export function Goals({ state, goals, title, open, toggle, completed, overview }
     if (sort === 'Name') return a.title.localeCompare(b.title)
     if (sort === 'Completion') return (b.completedAt || '').localeCompare(a.completedAt || '')
     if (sort === 'Newest') return b.history[0].at.localeCompare(a.history[0].at)
-    return (a.due ?? 'Z').localeCompare(b.due ?? 'Z')
+    return compareDeadline(a,b)
   })
   return <section className={'goals' + (overview ? '' : ' standalone')}>
     <div className="listToolbar">
@@ -115,7 +115,7 @@ export function Goals({ state, goals, title, open, toggle, completed, overview }
           </button>
           <button className={'dueCell' + (late ? ' late' : '')} onClick={show}>
             {g.completedAt ? <><CircleCheck size={15}/>{formatTime(g.completedAt, state.zone)}</> :
-              <><CalendarDays size={15}/>{g.due ? formatDate(g.due) : 'No deadline'}</>}
+              <><CalendarDays size={15}/>{g.due ? <span>{formatDate(g.due)}{g.dueTime && <><br/>{g.dueTime}</>}</span> : 'No deadline'}</>}
           </button>
           <button className="badgeCell" onClick={show}><Badge goal={g} today={state.today}/></button>
           <Popover label={'Actions for ' + g.title} trigger={<Ellipsis size={19}/>}>
