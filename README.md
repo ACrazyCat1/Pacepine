@@ -77,6 +77,8 @@ docker compose exec pacepine node server/operator.ts init sysadmin
 
 Use the temporary password at [System administration](http://127.0.0.1:4180/admin) within 24 hours and choose a personal password. If it expires, run `docker compose exec pacepine node server/operator.ts reset sysadmin`. The reset preserves any configured second factor.
 
+System and workspace admins can rename their own account under **My account → Change username**. Confirm with your current password and second factor if enabled. Use the new username in future recovery commands in place of `sysadmin`.
+
 The system console shows workspace names, IDs and counts. It can change names, close or reopen public registration, disable and restore individual workspaces, and manage SSO configuration. Disabling a group revokes its sessions and blocks its API and MCP access. The system login does not grant access to workspace goals. There are no subscriptions or payments.
 
 ### Two-step verification

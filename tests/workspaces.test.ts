@@ -192,3 +192,17 @@ test('provider discovery, PKCE, signed ID tokens, account linking and MFA after 
     else assert.equal(session.user.username,'owner')
   }
 })
+
+test('system admin rename requires proof and signs out other sessions',async t=>{
+  const {request,system}=await start(t,folder(t))
+  const sid=await system()
+  const previous={username:'sysadmin',password}
+  const other=cookie(await request('system/login','',previous))
+  const next={username:'Operator',password}
+  assert.equal((await request('system/username',sid,{...next,password:'incorrect'})).status,403)
+  assert.equal((await request('system/username',sid,next)).status,200)
+  assert.equal((await request('system/overview',sid)).status,200)
+  assert.equal((await request('system/overview',other)).status,401)
+  assert.equal((await request('system/login','',previous)).status,401)
+  assert.equal((await request('system/login','',next)).status,200)
+})

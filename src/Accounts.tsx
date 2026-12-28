@@ -233,14 +233,42 @@ function Identity({user, note}: {user: User; note?: string}) {
   return <span className="identity"><Avatar user={user}/><span><b>{user.username}</b><small>{note || roleName(user)}</small></span></span>
 }
 
+function RenameAdmin({user,back}:{user:User;back:()=>void}) {
+  const [security,setSecurity]=useState<Security>()
+  const [error,fail]=useState('')
+  const [busy,wait]=useState(false)
+  useEffect(()=>{api('security').then(setSecurity).catch(err=>fail(err.message))},[])
+  return <form className="form" onSubmit={async e=>{
+    e.preventDefault()
+    wait(true);fail('')
+    try {
+      await api('username','POST',fields(e.currentTarget))
+      window.location.reload()
+    }catch(err){fail((err as Error).message);wait(false)}
+  }}>
+    <button type="button" className="link" disabled={busy} onClick={back}><ArrowLeft size={15}/>My account</button>
+    <h3>Change username</h3>
+    <p>Currently signed in as <strong>{user.username}</strong>. Other sessions will be signed out.</p>
+    <label>New username<input name="username" autoFocus required minLength={3} maxLength={32} autoComplete="username" autoCapitalize="none" spellCheck={false}/></label>
+    <small>Use 3–32 letters, numbers, dots, hyphens or underscores. Start with a letter or number. Names are saved in lowercase.</small>
+    <Password label="Current password" name="password"/>
+    {security?.mfa && <Code/>}
+    {error && <p className="error" role="alert">{error}</p>}
+    <button className="primary" disabled={busy || !security}>Update username</button>
+  </form>
+}
+
 export function Profile({user, open}: {user: User; open: (p:Panel) => void}) {
   const [busy, wait] = useState(false)
   const [error, fail] = useState('')
   const [saved, save] = useState(false)
   const [security,show]=useState(false)
+  const [renaming,rename]=useState(false)
+  if (renaming) return <RenameAdmin user={user} back={()=>rename(false)}/>
   if (security) return <AccountSecurity back={()=>show(false)}/>
   return <div className="form">
     <Identity user={user}/>
+    {user.role==='admin' && <button className="secondary" onClick={()=>rename(true)}><UserRound size={16}/>Change username</button>}
     <button className="secondary" onClick={()=>show(true)}><ShieldCheck size={16}/>Sign-in & security</button>
     {!system && user.role === 'admin' && <button className="secondary" onClick={() => open({kind:'accounts'})}><UsersRound size={16}/>Manage accounts</button>}
     <form className="form accountPassword" onSubmit={async e => {

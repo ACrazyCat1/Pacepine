@@ -215,6 +215,20 @@ export class Accounts {
     }
     return this.ticket(row)
   }
+  async changeUsername(sid:string,data:unknown) {
+    const user=this.authorize(sid,true)
+    const input=proof.extend({username}).parse(data)
+    if(input.username===user.username) throw new AppError('Choose a different username.')
+    await this.confirm(sid,input)
+    this.authorize(sid,true)
+    if(this.byName(input.username)) throw new AppError('That username is already taken.',409)
+    const row=this.byId(user.id)!
+    const updated=this.db.prepare('UPDATE accounts SET username=?, revision=revision+1 WHERE id=? AND revision=?')
+      .run(input.username,user.id,row.revision)
+    if(!updated.changes) throw conflict()
+    this.sessions.get(sid)!.revision=row.revision+1
+    return input.username
+  }
   async changePassword(sid: string, data: unknown) {
     const row = this.byId(this.authorize(sid).id)!
     this.limit('change:' + row.id, 10)

@@ -155,6 +155,9 @@ export function makeServer(store: Store, setupKey = '', appOrigin = '') {
           await accounts.disableMfa(sid,data)
           return json(res,{ok:true})
         }
+        if (route==='/api/username' && method==='POST') {
+          return json(res,{username:await accounts.changeUsername(sid,data)})
+        }
         if (route==='/api/password' && method==='POST') {
           cookie(await accounts.changePassword(sid,data))
           return json(res,{ok:true})
